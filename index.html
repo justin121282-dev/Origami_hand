@@ -1,0 +1,2471 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>오리가미 전동 의수 통합 시뮬레이터 (최종 시연본 · WL-1218GFN20B)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap');
+    body { font-family: 'Inter', 'Pretendard', sans-serif; background: #070b14; color: #e2e8f0; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    .drawer-editable[contenteditable="true"],
+    [data-editable-head][contenteditable="true"] {
+      user-select: text !important;
+      -webkit-user-select: text !important;
+      outline: none;
+      cursor: text;
+    }
+    .drawer-editable[contenteditable="true"] > div {
+      border-color: rgba(251, 191, 36, 0.45);
+      box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.15);
+    }
+    .drawer-editable[contenteditable="true"] > div:focus-within {
+      border-color: rgba(251, 191, 36, 0.9);
+      background-color: rgba(15, 23, 42, 0.95);
+    }
+    [data-editable-head][contenteditable="true"] {
+      border-bottom: 1px dashed rgba(251, 191, 36, 0.5);
+    }
+  </style>
+</head>
+<body class="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col select-none">
+
+  <!-- 상단 컨트롤 헤더 -->
+  <header class="shrink-0 bg-slate-900/95 border-b border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 z-20">
+    <div>
+      <div class="flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+        <h1 class="text-sm sm:text-base font-bold text-white">적층형 오리가미 그리퍼 전동 의수 시뮬레이터</h1>
+        <span class="hidden md:inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30">CAD v2.2 · WL-1218GFN20B 최종본</span>
+      </div>
+      <p class="text-[11px] text-slate-400">Pico WH(3.7V LiPo→VSYS · PIO 카운터) · TB6612FNG(3S) · WL-1218GFN20B(12V 54rpm 1:600 Long축) · INA219 · 5kg 로드셀(80SPS)</p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="flex items-center gap-1 bg-slate-800 border border-slate-700 rounded-lg px-2 py-1">
+        <span class="text-[11px] text-slate-400">대상:</span>
+        <select id="objSelect" class="bg-transparent text-xs font-semibold text-sky-300 focus:outline-none cursor-pointer">
+          <option value="cup" class="bg-slate-900">🥤 단단한 텀블러 (고강성)</option>
+          <option value="paper" class="bg-slate-900">🥛 연성 종이컵 (저강성)</option>
+          <option value="asym" class="bg-slate-900">📐 경사 물체 (차동 감김)</option>
+          <option value="empty" class="bg-slate-900">✋ 빈손 닫힘 (끝단 걸림→자동복귀)</option>
+          <option value="jam" class="bg-slate-900">⚠️ 기계 구속 (0.65A 차단)</option>
+        </select>
+      </div>
+
+      <div class="flex items-center gap-1 bg-slate-800 border border-slate-700 rounded-lg px-2 py-1">
+        <span class="text-[11px] text-slate-400">세기:</span>
+        <select id="presetSelect" class="bg-transparent text-xs font-semibold text-amber-300 focus:outline-none cursor-pointer mono">
+          <option value="auto" selected class="bg-slate-900">🤖 자동 적응 (강성 k 감지)</option>
+          <option value="light" class="bg-slate-900">약파지 (0.22A / 5.0N · ~20%)</option>
+          <option value="std" class="bg-slate-900">표준 (0.40A / 11.5N · ~45%)</option>
+          <option value="strong" class="bg-slate-900">강파지 (0.58A / 18.0N · ~70%)</option>
+        </select>
+      </div>
+
+      <div class="flex items-center gap-1.5 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1">
+        <span class="text-[11px] text-slate-400">속도:</span>
+        <input id="tempoSlider" type="range" min="0.10" max="2.00" step="0.05" value="1.00" class="w-20 sm:w-24 h-1.5 accent-emerald-400 cursor-pointer" />
+        <button id="tempoVal" title="클릭 시 1.00x 복귀" class="mono text-xs font-bold text-emerald-300 hover:text-emerald-200 w-10 text-right">1.00x</button>
+      </div>
+
+      <button id="resetBtn" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">🔄 초기화</button>
+      <button id="csvBtn" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-900/50 hover:bg-emerald-800/60 border border-emerald-600/40 text-emerald-300">📥 CSV</button>
+    </div>
+  </header>
+
+  <!-- 실시간 상태 요약 바 -->
+  <div class="shrink-0 bg-slate-950 border-b border-slate-800/90 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+    <div class="flex flex-wrap items-center gap-3">
+      <span id="stateBadge" class="mono font-bold px-2.5 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700">State 0 : 대기 (IDLE)</span>
+      <span class="mono text-slate-400">전류 <strong id="topCurr" class="text-amber-300">0.000 A</strong></span>
+      <span class="mono text-slate-400">장력 <strong id="topForce" class="text-sky-300">0.0 N</strong></span>
+      <span class="mono text-slate-400">행정 <strong id="topDisp" class="text-emerald-300">0.0 / 21.2 mm</strong></span>
+      <span class="mono text-slate-400 hidden sm:inline">엔코더 <strong id="topEnc" class="text-purple-300">0 pulse</strong></span>
+      <span class="mono text-slate-400 hidden xl:inline">전원 <strong id="topVolt" class="text-rose-300">3S 11.8V · 1S 3.7V</strong></span>
+    </div>
+    <div id="sysLog" class="text-[11px] text-slate-300 truncate max-w-xl">💡 우측 플로팅 [💪 파지 작동] 버튼(또는 Space바)을 0.35초 이상 누르면 작동합니다.</div>
+  </div>
+
+  <!-- 메인 2분할 워크스페이스 -->
+  <main class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2.5 p-2.5 overflow-y-auto lg:overflow-hidden">
+
+    <!-- 좌측: Wokwi/KiCad 전장 회로도 -->
+    <section class="lg:col-span-6 bg-slate-900/80 border border-slate-800 rounded-xl flex flex-col overflow-hidden min-h-[400px] lg:min-h-0 relative">
+      <div class="shrink-0 px-3 py-2 border-b border-slate-800 flex items-center justify-between bg-slate-900">
+        <span class="text-xs font-bold text-slate-200">⚡ 전장 회로도 (모든 모듈 클릭 시 상세 상태·조작 · 7PPR Open-Drain 반영)</span>
+        <span id="fsrGauge" class="mono text-[11px] text-sky-300">FSR: 8% (0.26V)</span>
+      </div>
+      <div id="circuitWrap" class="flex-1 relative bg-[#080d19] overflow-hidden min-h-[350px]">
+        <canvas id="circuitCanvas" class="absolute inset-0 w-full h-full block cursor-pointer"></canvas>
+
+        <!-- 부품 클릭 플로팅 팝업 -->
+        <div id="compPopup" class="hidden absolute left-3 top-3 w-72 bg-slate-900/95 backdrop-blur border border-slate-700 rounded-xl p-3 shadow-2xl z-30 text-xs">
+          <div class="flex items-center justify-between pb-1.5 mb-2 border-b border-slate-800">
+            <strong id="popTitle" class="text-sky-300">부품 설정</strong>
+            <button id="popClose" class="text-slate-400 hover:text-white px-1">✕</button>
+          </div>
+          <div id="popBody" class="space-y-2 text-slate-300"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 우측: 안1(측면 오리가미 단면) + 안2(평면 시소 레버) + 단일 오실로스코프 -->
+    <section class="lg:col-span-6 flex flex-col gap-2.5 min-h-0">
+
+      <!-- 상단 기구학 2분할 -->
+      <div class="flex-[1.35] grid grid-cols-1 sm:grid-cols-2 gap-2.5 min-h-[300px] lg:min-h-0">
+        <!-- 안 1: 측면 중공 상자 단면 오리가미 뷰 -->
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl flex flex-col overflow-hidden min-h-[250px]">
+          <div class="shrink-0 px-3 py-1.5 border-b border-slate-800 flex items-center justify-between bg-slate-900">
+            <span class="text-[11px] font-bold text-slate-200">🦾 측면 단면: 사다리꼴 상자 마디 &amp; Ø3 해제핀</span>
+            <button id="pinToggleBtn" class="text-[10px] mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30">Ø3핀 체결됨</button>
+          </div>
+          <div id="sideWrap" class="flex-1 relative bg-[#080d19] overflow-hidden">
+            <canvas id="sideCanvas" class="absolute inset-0 w-full h-full block cursor-pointer"></canvas>
+          </div>
+        </div>
+
+        <!-- 안 2: 평면 3단 시소 레버 차동 적응 뷰 -->
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl flex flex-col overflow-hidden min-h-[250px]">
+          <div class="shrink-0 px-3 py-1.5 border-b border-slate-800 flex items-center justify-between gap-1 bg-slate-900">
+            <span class="text-[11px] font-bold text-slate-200 truncate">⚖️ 평면 시소 레버(D·C·A·B): 손끝 클릭 Lock</span>
+            <div class="flex items-center gap-1 shrink-0">
+              <button id="exagToggleBtn" title="시소 기울기와 이동폭을 과장해 차동 원리를 명확히 보여줍니다" class="text-[10px] mono px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-200 border border-violet-400/50 hover:bg-violet-500/35">기울기 2x 강조</button>
+              <button id="unlockFingersBtn" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">고정 해제</button>
+            </div>
+          </div>
+          <div id="topWrap" class="flex-1 relative bg-[#080d19] overflow-hidden">
+            <canvas id="topCanvas" class="absolute inset-0 w-full h-full block cursor-pointer"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- 하단 실시간 오실로스코프 (단일 창) -->
+      <div class="flex-[0.85] bg-slate-900/80 border border-slate-800 rounded-xl flex flex-col overflow-hidden min-h-[175px]">
+        <div class="shrink-0 px-3 py-1.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-900">
+          <span class="text-xs font-bold text-slate-200">📈 실시간 전류(INA219) · 와이어 장력(HX711 5kg) 오실로스코프</span>
+          <div class="flex items-center gap-3 text-[11px] mono">
+            <span class="text-amber-300">— 전류 <strong id="scopeI">0.000A</strong> <span id="scopeITh" class="text-slate-400">(자동 k감지 / 차단 0.65A)</span></span>
+            <span class="text-sky-300">— 장력 <strong id="scopeF">0.0N</strong> <span id="scopeFTh" class="text-slate-400">(연성 4.5N ↔ 강성 17.5N)</span></span>
+          </div>
+        </div>
+        <div id="scopeWrap" class="flex-1 relative bg-[#060a14] overflow-hidden">
+          <canvas id="scopeCanvas" class="absolute inset-0 w-full h-full block"></canvas>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 우측 가장자리 플로팅 의수 작동 버튼 & 3종 해설 탭 핸들 (스크롤 추종) -->
+  <div class="fixed right-0 top-1/2 -translate-y-1/2 z-40 flex flex-col items-end gap-2.5 pointer-events-none">
+    <!-- 스크롤 추종 의수 작동 플로팅 버튼 (0.35s 홀드 게이지 & 상태 연동) -->
+    <button id="bandBtn" title="0.35초 이상 길게 누르면 파지/복귀가 작동합니다 (단축키: Space)" class="pointer-events-auto relative overflow-hidden w-12 py-2.5 px-1 rounded-l-xl bg-gradient-to-b from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white shadow-[0_0_20px_rgba(56,189,248,0.45)] border border-r-0 border-sky-300/60 active:scale-95 transition touch-none flex flex-col items-center justify-center gap-0.5">
+      <span id="bandHoldFill" class="absolute inset-x-0 bottom-0 bg-white/30 pointer-events-none transition-all duration-75" style="height: 0%;"></span>
+      <span id="bandBtnIcon" class="relative z-10 text-base leading-none">💪</span>
+      <span id="bandBtnTxt1" class="relative z-10 text-[11px] font-extrabold leading-tight tracking-tight">파지</span>
+      <span id="bandBtnTxt2" class="relative z-10 text-[11px] font-extrabold leading-tight tracking-tight">작동</span>
+      <span id="bandBtnSub" class="relative z-10 text-[9px] mono text-white/90 leading-none mt-0.5">0.35s</span>
+    </button>
+
+    <!-- 우측 컴팩트 슬라이드 해설 탭 핸들 (3종) -->
+    <div class="flex flex-col items-end gap-1.5 pointer-events-auto">
+      <button id="openHwBtn" class="bg-violet-600/90 hover:bg-violet-500 text-white text-[10px] font-semibold py-2 px-1 rounded-l-lg shadow-md border border-r-0 border-violet-400/40 opacity-85 hover:opacity-100 transition" style="writing-mode: vertical-rl;">
+        🔩 하드웨어
+      </button>
+      <button id="openSpecBtn" class="bg-sky-600/90 hover:bg-sky-500 text-white text-[10px] font-semibold py-2 px-1 rounded-l-lg shadow-md border border-r-0 border-sky-400/40 opacity-85 hover:opacity-100 transition" style="writing-mode: vertical-rl;">
+        📐 수치·전류
+      </button>
+      <button id="openSafeBtn" class="bg-emerald-600/90 hover:bg-emerald-500 text-white text-[10px] font-semibold py-2 px-1 rounded-l-lg shadow-md border border-r-0 border-emerald-400/40 opacity-85 hover:opacity-100 transition" style="writing-mode: vertical-rl;">
+        🛡️ 작동·안전
+      </button>
+    </div>
+  </div>
+
+  <!-- 슬라이드 드로어 0: 하드웨어 아키텍처 (기구 · 동력전달 · 전장 BOM) -->
+  <aside id="hwDrawer" class="fixed top-0 right-0 h-full w-full max-w-lg bg-slate-950/95 backdrop-blur-md border-l border-slate-800 shadow-2xl z-50 translate-x-full transition-transform duration-300 flex flex-col select-text">
+    <div class="shrink-0 px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900">
+      <div id="hwHead" data-editable-head class="min-w-0">
+        <h2 class="text-sm font-bold text-violet-300">🔩 하드웨어 아키텍처 &amp; 핵심 부품(BOM) 해설</h2>
+        <p class="text-[11px] text-slate-400">적층형 오리가미 기구 · 윈치/시소 메커니즘 · 이중 분리 전장 구성</p>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button data-edit-btn class="px-2 py-1 rounded-lg bg-amber-900/50 hover:bg-amber-800/70 text-[11px] font-bold text-amber-300 border border-amber-600/40">🔒 편집</button>
+        <button data-goto="specDrawer" class="px-2 py-1 rounded-lg bg-sky-900/60 hover:bg-sky-800 text-[11px] font-bold text-sky-300 border border-sky-600/40">📐 수치</button>
+        <button data-goto="safeDrawer" class="px-2 py-1 rounded-lg bg-emerald-900/60 hover:bg-emerald-800 text-[11px] font-bold text-emerald-300 border border-emerald-600/40">🛡️ 안전</button>
+        <button data-close="hwDrawer" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">✕</button>
+      </div>
+    </div>
+
+    <div data-edit-bar class="hidden shrink-0 px-4 py-2 bg-amber-950/60 border-b border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <span class="text-amber-200 font-semibold">✏️ 편집 모드: 텍스트·표를 클릭해 수정하세요 (자동 저장)</span>
+      <div class="flex items-center gap-1.5">
+        <button data-add-card="hwContent" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600">+ 카드 추가</button>
+        <button data-export-html class="px-2 py-0.5 rounded bg-sky-700 hover:bg-sky-600 text-white font-semibold" title="수정된 설명이 영구 반영된 새 HTML 파일을 다운로드합니다">📥 수정본 HTML 저장</button>
+        <button data-reset-doc class="px-2 py-0.5 rounded bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-700/50">↺ 초기화</button>
+        <button data-lock-doc class="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold">완료·잠금</button>
+      </div>
+    </div>
+
+    <div id="hwContent" class="drawer-editable flex-1 overflow-y-auto p-4 space-y-3.5 text-xs leading-relaxed text-slate-300">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
+        <h3 class="font-bold text-violet-300">1. 적층형 오리가미 손가락 &amp; C-포켓 손바닥 기구</h3>
+        <p>• <strong>3층 복합 적층(Lamination):</strong> <span class="mono text-white">PET(0.5mm, 강체 링크) + Kapton(0.1mm, 연속 유연 힌지) + PET(0.5mm)</span> 시트를 접어 중공 사다리꼴 상자 단면(<span class="mono">폭 16mm, 높이 9·7·5mm</span>)을 구성해 핀·베어링 조립 공정을 없애면서 링크 본체의 비틀림·굽힘 강성을 극대화했습니다.</p>
+        <p>• <strong>일체형 90° 스토퍼 &amp; 탄성 복원 정합성:</strong> 관절 양단의 <strong>45° 경사 끝벽</strong>이 완전 굴곡 시 서로 맞닿아 과굴곡을 기계적으로 차단합니다. 손등의 저강성 실리콘 복원 테이프(<span class="mono text-emerald-300">4지 개별 환산 T_tape ≤ 0.35N, 총 복원장력 ≤ 2.8N</span>; 엄지는 <span class="mono">T/2</span> 장력 비대칭 평형을 위해 고강성 복원 밴드 및 레버 스토퍼 적용)가 장력 해제 시 손가락을 원위치로 펴주며, 손바닥 오목 포켓과 지문면에 <strong>고마찰 실리콘 패드</strong>를 배치했습니다.</p>
+        <p>• <strong>부족구동(Underactuated) 3단 시소 레버:</strong> 단일 모터 와이어 1줄을 <span class="mono text-sky-300">레버 D(엄지 1/2 : 4지합 1/2) ➔ 레버 C(검·중 1/4 : 약·소 1/4) ➔ 레버 A·B(각 1/8)</span>로 분기하여, 비정형·경사 물체 파지 시 먼저 닿은 손가락이 멈추더라도 나머지 손가락이 끝까지 감싸 쥐는 기계식 적응 파지를 수행합니다.</p>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
+        <h3 class="font-bold text-sky-300">2. 전완 윈치 구동부 &amp; 무공구 모듈 탈착 메커니즘</h3>
+        <p>• <strong>양단 지지 윈치 &amp; 자기잠금 구동계:</strong> <span class="mono text-white">WL-1218GFN20B(1:600 웜기어)</span>의 <span class="mono">Ø3×20mm Long D-컷 축</span>에 <span class="mono">Ø8mm 권취 드럼</span>을 결합하고 축 끝단을 <strong>MR83ZZ 볼베어링(Ø3×Ø8×3mm)</strong>으로 양단 지지하여 최대 <span class="mono">26.2N</span> 인장 하중에서도 축 휨과 기어 편마모를 방지합니다. (후면 엔코더 기판 돌출 총높이 <span class="mono">18.5mm</span> 간섭 회피 홈 반영)</p>
+        <p>• <strong>4대 기구 인터페이스:</strong> ① <strong>손목 바요넷(Bayonet)</strong> 회전 잠금 마운트(약 30° 회전 + 볼 플런저 클릭 잠금), ② <strong>스냅 도래</strong> 원터치 와이어 연결, ③ <strong>턴버클</strong> 초기 와이어 유격 및 제조 공차 미세 보정, ④ 전완 측면 <strong>Ø3 기계식 비상 해제 핀</strong>(전원 상실 시 수동 직결 분리)을 통합 설계했습니다.</p>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
+        <h3 class="font-bold text-amber-300">3. 이중 분리 전원(Dual Power) &amp; 고속 신호 무결성 대책</h3>
+        <p>• <strong>전원 계통 물리적 분리:</strong> 모터 기동·구속 시 발생하는 급격한 전류 스파이크(<span class="mono">~0.80A</span>)와 역기전력이 MCU 리셋이나 센서 흔들림을 유발하지 않도록, <strong>구동 전원(<span class="mono">BT1: 18650 3S 11.1~12.6V + BMS</span>)</strong>과 <strong>제어·센서 전원(<span class="mono">BT2: 1S LiPo 3.7V ➔ Pico VSYS ➔ +3.3V</span>)</strong>을 분리하고 <strong>단일 공통 접지(Common GND)</strong>로 기준 전위만 묶었습니다.</p>
+        <p>• <strong>80SPS 하드웨어 점퍼 &amp; PIO 고속 카운터:</strong> 로드셀 증폭기(<span class="mono">HX711</span>)는 <span class="mono">C1(100nF)</span> 차동 필터와 함께 기판 <span class="mono text-sky-300">RATE 핀을 DVDD(HIGH)로 하드웨어 점퍼 전환</span>하여 <span class="mono">80SPS(12.5ms 주기)</span> 고속 강성 추정을 수행합니다. 또한 오픈드레인 엔코더(<span class="mono">ENC_A/B</span>)는 <span class="mono">GP0·GP1</span> 풀업 및 <strong>RP2040 하드웨어 PIO 쿼드러처 카운터</strong>를 통해 최대 <span class="mono">15.12kHz</span> 구형파 펄스를 누락 없이 계측합니다.</p>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-2">
+        <h3 class="font-bold text-emerald-300">4. 전장 핵심 부품(BOM) 및 핀맵 요약표</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-[11px] border-collapse">
+            <thead>
+              <tr class="border-b border-slate-700 text-slate-400 text-left">
+                <th class="py-1 pr-2">모듈 / 부품명</th>
+                <th class="py-1 pr-2 mono">연결 핀</th>
+                <th class="py-1">핵심 사양 및 하드웨어 역할</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/80 text-slate-300">
+              <tr>
+                <td class="py-1.5 pr-2 font-semibold text-white">U1: Pico WH</td>
+                <td class="py-1.5 pr-2 mono text-emerald-300">VSYS(39)<br/>3V3(36)</td>
+                <td class="py-1.5">RP2040 듀얼코어 MCU · 내장 RT6150 레귤레이터(<span class="mono">+3.3V</span> 공급), 50Hz FSM 및 하드웨어 <span class="mono">PIO</span> 엔코더 카운터 구동</td>
+              </tr>
+              <tr>
+                <td class="py-1.5 pr-2 font-semibold text-white">U3: TB6612FNG</td>
+                <td class="py-1.5 pr-2 mono text-purple-300">GP2(PWM)<br/>GP3·4·5</td>
+                <td class="py-1.5">동작 <span class="mono">VM 4.5~13.5V</span>(절대최대 <span class="mono">15V</span>) · 연속 <span class="mono">1.2A</span> MOSFET H-Bridge (3S 만충 <span class="mono">12.6V</span> 최적 호환, 저발열·단락제동 지원)</td>
+              </tr>
+              <tr>
+                <td class="py-1.5 pr-2 font-semibold text-white">J1: WL-1218GFN20B</td>
+                <td class="py-1.5 pr-2 mono text-purple-300">M+ / M-<br/>GP0·1(↑)</td>
+                <td class="py-1.5"><span class="mono">12V 54rpm(1:600)</span> 자가잠금 웜기어 모터 + 후면 <span class="mono">7PPR</span> 오픈드레인 홀 엔코더(<span class="mono">16,800 pulse/rev</span>)</td>
+              </tr>
+              <tr>
+                <td class="py-1.5 pr-2 font-semibold text-white">U2: INA219</td>
+                <td class="py-1.5 pr-2 mono text-amber-300">GP16(SDA)<br/>GP17(SCL)</td>
+                <td class="py-1.5">3S 하이사이드 션트 전류·전압 I2C 계측 (파지 완료 판정, <span class="mono">0.65A</span> 과전류 및 <span class="mono">9.6V</span> 저전압 감시)</td>
+              </tr>
+              <tr>
+                <td class="py-1.5 pr-2 font-semibold text-white">J2·J6: 로드셀+HX711</td>
+                <td class="py-1.5 pr-2 mono text-sky-300">GP11(DT)<br/>GP12(SCK)</td>
+                <td class="py-1.5"><span class="mono">5kg(49N)</span> 스트레인게이지 장력 실측 (최대 <span class="mono">26.2N</span> 대비 안전율 <span class="mono">1.9배</span>, <span class="mono">RATE=HIGH</span> 점퍼 <span class="mono">80SPS</span>)</td>
+              </tr>
+              <tr>
+                <td class="py-1.5 pr-2 font-semibold text-white">J3: FSR402 밴드</td>
+                <td class="py-1.5 pr-2 mono text-sky-300">GP26<br/>(ADC0)</td>
+                <td class="py-1.5">비침습 상완 근수축 압력 감지 센서 + <span class="mono">R1(10kΩ)</span> 풀다운 저항 분압 입력</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 슬라이드 드로어 1: 설계 수치 & 전류 기준 -->
+  <aside id="specDrawer" class="fixed top-0 right-0 h-full w-full max-w-lg bg-slate-950/95 backdrop-blur-md border-l border-slate-800 shadow-2xl z-50 translate-x-full transition-transform duration-300 flex flex-col select-text">
+    <div class="shrink-0 px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900">
+      <div id="specHead" data-editable-head class="min-w-0">
+        <h2 class="text-sm font-bold text-sky-300">📐 설계 수치 유도 &amp; 전류 기준 해설</h2>
+        <p class="text-[11px] text-slate-400">CAD v2.2 치수 · WL-1218GFN20B 실사양 · 전류-장력 정합성</p>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button data-edit-btn class="px-2 py-1 rounded-lg bg-amber-900/50 hover:bg-amber-800/70 text-[11px] font-bold text-amber-300 border border-amber-600/40">🔒 편집</button>
+        <button data-goto="hwDrawer" class="px-2 py-1 rounded-lg bg-violet-900/60 hover:bg-violet-800 text-[11px] font-bold text-violet-300 border border-violet-600/40">🔩 하드웨어</button>
+        <button data-goto="safeDrawer" class="px-2 py-1 rounded-lg bg-emerald-900/60 hover:bg-emerald-800 text-[11px] font-bold text-emerald-300 border border-emerald-600/40">🛡️ 안전</button>
+        <button data-close="specDrawer" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">✕</button>
+      </div>
+    </div>
+
+    <div data-edit-bar class="hidden shrink-0 px-4 py-2 bg-amber-950/60 border-b border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <span class="text-amber-200 font-semibold">✏️ 편집 모드: 텍스트·표를 클릭해 수정하세요 (자동 저장)</span>
+      <div class="flex items-center gap-1.5">
+        <button data-add-card="specContent" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600">+ 카드 추가</button>
+        <button data-export-html class="px-2 py-0.5 rounded bg-sky-700 hover:bg-sky-600 text-white font-semibold" title="수정된 설명이 영구 반영된 새 HTML 파일을 다운로드합니다">📥 수정본 HTML 저장</button>
+        <button data-reset-doc class="px-2 py-0.5 rounded bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-700/50">↺ 초기화</button>
+        <button data-lock-doc class="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold">완료·잠금</button>
+      </div>
+    </div>
+
+    <div id="specContent" class="drawer-editable flex-1 overflow-y-auto p-4 space-y-3.5 text-xs leading-relaxed text-slate-300">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
+        <h3 class="font-bold text-sky-300">1. 오리가미 상자 단면 강성 &amp; 21.2 mm 와이어 행정 유도</h3>
+        <p>• <strong>링크 본체 강성 vs 유연 힌지 분리:</strong> <span class="mono text-white">PET 0.5 + 캡톤 0.1 + PET 0.5 mm</span> 적층 시트를 폭 <span class="mono">W=16 mm</span>, 높이 <span class="mono">H = 9 · 7 · 5 mm</span> 중공 상자로 접어, 하중을 버티는 <strong>근위 링크 본체(H=9mm)의 단면 2차 모멘트(굽힘강성)를 동일 두께 평판 대비 약 344배 향상</strong>시켰으며, 상·하단 PET가 절개된 <strong>관절 틈(1.5mm)은 0.1 mm 캡톤 필름만 노출</strong>되어 유연하게 굴곡됩니다.</p>
+        <p>• <strong>근위부 우세 굽힘 오프셋:</strong> <span class="mono text-emerald-300">r = H − 2.5 mm ➔ r₁=6.5, r₂=4.5, r₃=2.5 mm</span> 모멘트 팔 비(<span class="mono">τ = T·r</span>)와 가이드 마찰 감쇠에 의해 뿌리 마디(MCP)부터 우세하게 굽혀져 물체를 포위 파지합니다.</p>
+        <p>• <strong>원호 근사 행정 및 여유 설계:</strong> <span class="mono text-amber-300">s ≈ (6.5 + 4.5 + 2.5) × (π/2) = 21.21 mm</span> (45° 베벨 상자 관절의 직선 현 기하학 편차를 흡수하기 위해 <strong>25 mm 슬라이더 행정</strong>과 턴버클 영점 조절 적용).</p>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
+        <h3 class="font-bold text-purple-300">2. 구매 모터(WL-1218GFN20B) · Ø8 드럼 · 26.2 N 유효장력 산출</h3>
+        <p>• <strong>선정 모델:</strong> <span class="mono text-white">WL-1218GFN20B (12V, 1:600 감속기 출력축 구속토크 2.14kgf·cm, 무부하 54rpm / 정격 46rpm, Long D-축 Ø3×20mm)</span></p>
+        <p>• <strong>닫힘 시간:</strong> Ø8 mm 드럼(<span class="mono">r=4 mm</span>, 원주 <span class="mono">25.13 mm</span>) 기준 <span class="mono">0.844회전</span> ➔ 부하 46 rpm 구동 시 <strong>약 1.09초</strong> (목표 ≤ 1.25초 충족).</p>
+        <p>• <strong>와이어 전달 효율 반영 유효 장력:</strong> 출력축 구속토크(<span class="mono">2.14 kgf·cm = 20.99 N·cm</span>)에 드럼 권취·가이드홀 굴곡 마찰(Capstan 손실)·시소 피벗을 포함한 <strong>와이어 경로 전달 효율(<span class="mono text-sky-300">η_tendon ≈ 0.5</span>)</strong>을 적용하면 <span class="mono text-sky-300">T = 0.5 × 20.99 N·cm / 0.4 cm ≈ 26.2 N</span> ➔ 시소 레버를 통해 <strong>엄지 T/2 = 13.1 N, 4지 각 T/8 = 3.28 N</strong> 균등 분배 (PE 3호 합사 25kgf 적용, 안전율 약 4.8).</p>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
+        <h3 class="font-bold text-amber-300">3. 전류-장력 선형 보정식 &amp; 회로 필수 체크포인트</h3>
+        <ul class="space-y-1.5">
+          <li>• <strong>실제 전류 스펙:</strong> 무부하 <span class="mono text-white">85 mA(0.085A)</span> / 정격부하 <span class="mono text-white">145 mA</span> / 완전 구속 <span class="mono text-rose-300">800 mA(0.80A, 26.2N)</span></li>
+          <li>• <strong>전류-장력 물리 관계식:</strong> <span class="mono text-sky-300">I(T) = 0.085 + 0.715 × (T / 26.2) [A]</span><br/>
+            ➔ 빈손 복원장력(2.8N) 시 약 <span class="mono">0.16A</span> / 약파지(5N) <span class="mono">0.22A</span> / <strong>표준(11.5N) <span class="mono text-amber-300">0.40A</span></strong> / 강파지(18N) <span class="mono">0.58A</span></li>
+          <li>• <strong>과전류 차단 (0.65 A):</strong> 12V 기준 구속 전류(0.80A)의 81% 지점(~20.7N)에서 즉시 차단하며, 배터리 방전(9.7V 부근)으로 구속 전류 상한이 낮아질 때에는 <strong>3.2초 구동 타임아웃</strong>이 2차 백업으로 정지시킵니다.</li>
+          <li>• <strong class="text-emerald-300">오픈드레인 엔코더 &amp; VSYS 전원:</strong> 홀 엔코더가 <strong>Collector Open-Drain</strong> 출력이므로 Pico <span class="mono">GP0·GP1 내부 풀업(PULL_UP)</span> 및 <span class="mono">PIO</span> 하드웨어 계측을 적용합니다. <span class="mono">3.7V LiPo → VSYS</span> 직결 시 단독 구동은 정상이나, PC USB 동시 연결 시 역충전 방지를 위해 배터리 분리 또는 쇼트키 다이오드(<span class="mono">1N5819</span>) 장착이 권장됩니다.</li>
+        </ul>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-2">
+        <h3 class="font-bold text-emerald-300">4. 전 항목 제어·안전 수치 선정 근거 요약 (발표 질의응답용)</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-[11px] border-collapse">
+            <thead>
+              <tr class="border-b border-slate-700 text-slate-400 text-left">
+                <th class="py-1 pr-2">설정 항목</th>
+                <th class="py-1 pr-2 mono">선정값</th>
+                <th class="py-1">공학적 선정 이유</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/80 text-slate-300">
+              <tr>
+                <td class="py-1.5 pr-2 font-semibold text-white">약 / 표준 / 강<br/><span class="text-[10px] text-slate-400">(최대장력 대비 ~20·45·70%)</span></td>
+                <td class="py-1.5 pr-2 mono text-amber-300">5 / 11.5 / 18N<br/>(0.22/0.40/0.58A)</td>
+                <td class="py-1.5">• <strong>5N:</strong> 총 복원저항(2.8N) 극복 + 연성 종이컵 변형 최소화<br/>• <strong>11.5N:</strong> 500mL 음료(5N) 마찰 미끄럼 방지 일상 표준<br/>• <strong>18.0N:</strong> 최대 장력(26.2N)의 ~70% 고하중 파지 (0.65A 차단 전 여유 확보)</td>
+              </tr>
+              <tr>
+                <td class="py-1.5 pr-2 font-semibold text-sky-300">자동 적응 모드</td>
+                <td class="py-1.5 pr-2 mono text-sky-300">4.5 ↔ 17.5N<br/>(k = ΔF/Δx)</td>
+                <td class="py-1.5">접촉 초기 <strong>변위당 장력 기울기(k, 80SPS)</strong>를 계산해 연성 종이컵(k&lt;2.4→<strong>4.5N</strong>)과 단단한 텀블러(k≥4.8→<strong>17.5N</strong>)를 약 <strong>4배 힘 차이</strong>로 자동 분기</td>
+              </tr>
+              <tr>
+                <td class="py-1.5 pr-2 font-semibold text-emerald-300">빈손 걸림 복귀</td>
+                <td class="py-1.5 pr-2 mono text-emerald-300">≥19.2mm 걸림<br/>➔ 자동 복귀</td>
+                <td class="py-1.5">19.0mm 이전에 물체 접촉 없이 끝단(90° 스토퍼·손바닥 맞닿음)에서 전류가 상승하면 <strong>헛손질(빈손 걸림)</strong>로 판정해 잠금 대신 영점 복귀</td>
+              </tr>
+              <tr>
+                <td class="py-1.5 pr-2 font-semibold text-rose-300">과전류 차단</td>
+                <td class="py-1.5 pr-2 mono text-rose-300">0.65 A<br/>(~20.7N)</td>
+                <td class="py-1.5">WL-1218GFN20B 구속 전류(<strong>0.80A</strong>)의 약 81% 지점에서 차단하여 1:600 웜기어 치면 마모 및 코일 소손 방지</td>
+              </tr>
+              <tr>
+                <td class="py-1.5 pr-2 font-semibold text-white">전류 시간 필터</td>
+                <td class="py-1.5 pr-2 mono">100ms 무시<br/>50ms 유지</td>
+                <td class="py-1.5">초기 기동 돌입전류(~0.47A) 오정지를 막기 위해 <strong>100ms 마스킹</strong> 후, 노이즈 제거를 위해 <strong>50ms 연속 초과</strong> 시에만 정지</td>
+              </tr>
+              <tr>
+                <td class="py-1.5 pr-2 font-semibold text-white">밴드 인식 기준</td>
+                <td class="py-1.5 pr-2 mono">≥45%, 0.35s</td>
+                <td class="py-1.5">일상적인 팔 흔들림·스침에 의한 오작동을 막기 위한 의도적 근수축 유지 시간(0.3~0.5초 기준)</td>
+              </tr>
+              <tr>
+                <td class="py-1.5 pr-2 font-semibold text-white">배터리 컷오프</td>
+                <td class="py-1.5 pr-2 mono">3S 9.6V<br/>1S 3.0V</td>
+                <td class="py-1.5">18650 리튬이온 셀당 안전 방전 하한(3.2V×3=9.6V) 및 1S LiPo 내장 보호회로(PCM) 차단 전압(3.0V) 기준</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 슬라이드 드로어 2: 작동 방식 & 다중 안전장치 -->
+  <aside id="safeDrawer" class="fixed top-0 right-0 h-full w-full max-w-lg bg-slate-950/95 backdrop-blur-md border-l border-slate-800 shadow-2xl z-50 translate-x-full transition-transform duration-300 flex flex-col select-text">
+    <div class="shrink-0 px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900">
+      <div id="safeHead" data-editable-head class="min-w-0">
+        <h2 class="text-sm font-bold text-emerald-300">🛡️ 작동 방식(FSM) &amp; 다중 안전장치 해설</h2>
+        <p class="text-[11px] text-slate-400">원버튼 토글 FSM · 무공구 교체 · S/W 5중 보호 &amp; H/W 비상 해제</p>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button data-edit-btn class="px-2 py-1 rounded-lg bg-amber-900/50 hover:bg-amber-800/70 text-[11px] font-bold text-amber-300 border border-amber-600/40">🔒 편집</button>
+        <button data-goto="hwDrawer" class="px-2 py-1 rounded-lg bg-violet-900/60 hover:bg-violet-800 text-[11px] font-bold text-violet-300 border border-violet-600/40">🔩 하드웨어</button>
+        <button data-goto="specDrawer" class="px-2 py-1 rounded-lg bg-sky-900/60 hover:bg-sky-800 text-[11px] font-bold text-sky-300 border border-sky-600/40">📐 수치</button>
+        <button data-close="safeDrawer" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">✕</button>
+      </div>
+    </div>
+
+    <div data-edit-bar class="hidden shrink-0 px-4 py-2 bg-amber-950/60 border-b border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <span class="text-amber-200 font-semibold">✏️ 편집 모드: 텍스트·표를 클릭해 수정하세요 (자동 저장)</span>
+      <div class="flex items-center gap-1.5">
+        <button data-add-card="safeContent" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600">+ 카드 추가</button>
+        <button data-export-html class="px-2 py-0.5 rounded bg-sky-700 hover:bg-sky-600 text-white font-semibold" title="수정된 설명이 영구 반영된 새 HTML 파일을 다운로드합니다">📥 수정본 HTML 저장</button>
+        <button data-reset-doc class="px-2 py-0.5 rounded bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-700/50">↺ 초기화</button>
+        <button data-lock-doc class="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold">완료·잠금</button>
+      </div>
+    </div>
+
+    <div id="safeContent" class="drawer-editable flex-1 overflow-y-auto p-4 space-y-3.5 text-xs leading-relaxed text-slate-300">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
+        <h3 class="font-bold text-emerald-300">1. 원버튼 유한상태기계(FSM) 작동 흐름</h3>
+        <p>• <strong>State 0 (대기):</strong> 상완 밴드(FSR402) 압력 <span class="mono">≥45%</span>를 <span class="mono">0.35초</span> 이상 유지하면 오작동 없이 파지 명령으로 인식합니다.</p>
+        <p>• <strong>State 100 (정회전 파지):</strong> 초기 <span class="mono">100ms</span> 기동 돌입전류를 마스킹한 뒤, 전류가 기준치를 <span class="mono">50ms 연속</span> 초과하거나 목표 장력에 도달하면 정지합니다. (자동 적응 모드 시 접촉 초기 <span class="mono">k=ΔF/Δx</span>로 목표 세기 자동 결정)</p>
+        <p>• <strong>State 300 (자기잠금 유지):</strong> 1:600 웜기어 역구동 불가 특성으로 모터 전류 <span class="mono text-emerald-300">0.000 A</span> 상태에서 파지력을 무한 유지하여 발열과 배터리 소모를 원천 제거합니다.</p>
+        <p>• <strong>State -100 (영점 복귀):</strong> 밴드에 다시 힘을 주면 역회전하여 PIO 홀 엔코더 영점(<span class="mono">0 pulse</span>)에서 정확히 멈춰 와이어 처짐을 방지합니다.</p>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
+        <h3 class="font-bold text-sky-300">2. 무공구 손 모듈 교체 절차 (목표 ≤ 120초)</h3>
+        <p>① 모터 영점 복귀 확인 ➔ ② 스냅 도래 게이트를 눌러 손 모듈 고리 분리 ➔ ③ 손목 바요넷(약 30° 회전 볼 플런저 체결) 분리 후 예비 손 모듈 장착 ➔ ④ 새 고리 체결 및 턴버클 영점 미세 맞춤 순으로 공구 없이 교체합니다.</p>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
+        <h3 class="font-bold text-rose-300">3. 전기·소프트웨어 5중 안전장치 &amp; 기계식 비상 해제</h3>
+        <ul class="space-y-1">
+          <li>• <strong>① 과전류 즉시 차단 (<span class="mono">≥0.65A</span>):</strong> 구속 전류(<span class="mono">0.80A</span>) 도달 전 <span class="mono">State -200</span> 잠금으로 기어박스 파손 방지</li>
+          <li>• <strong>② 이중 전원 저전압 감시:</strong> 구동부 <span class="mono">3S &lt; 9.6V</span> 및 제어부 <span class="mono">1S PCM &lt; 3.0V</span> 과방전 차단</li>
+          <li>• <strong>③ 최대 구동 타임아웃 (<span class="mono">&gt;3.2초</span>):</strong> 와이어 이탈·센서 이상 시 무한 회전 차단 및 배터리 저전압 상태에서의 구속 2차 백업 보호</li>
+          <li>• <strong>④ 빈손 끝단 걸림 감지 자동 복귀 (<span class="mono">≥19.2mm</span>):</strong> 중도 물체 접촉 없이 말단 90° 스토퍼·손바닥에 걸려 전류가 오르면 빈손 파지로 판별해 잠금(<span class="mono">State 300</span>) 대신 즉시 역회전 영점 복귀(<span class="mono">State -100</span>)</li>
+          <li>• <strong>⑤ 밴드 재입력 안전 복귀 인터록:</strong> <span class="mono">State -200</span> 잠금 시 밴드 힘을 한 번 뺀 뒤 다시 <span class="mono">0.35초</span> 힘주면(전압 정상 시) 자동으로 <span class="mono">State -100</span> 영점 복귀 수행</li>
+          <li>• <strong class="text-amber-300">기계식 Ø3 비상 해제 핀:</strong> 배터리 완전 방전이나 제어기 고장으로 웜기어가 잠긴 채 멈추더라도, 측면의 <strong>Ø3 핀만 뽑으면 슬라이더 연결이 즉시 해제</strong>되어 실리콘 복원력으로 물체를 놓을 수 있습니다.</li>
+        </ul>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 설명문 편집 비밀번호 확인 모달 -->
+  <div id="pwModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-[60] flex items-center justify-center p-4 select-text">
+    <div class="w-full max-w-xs bg-slate-900 border border-slate-700 rounded-2xl p-4 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-amber-300">🔐 해설 편집 잠금 해제</h3>
+        <button type="button" id="pwCloseBtn" class="text-slate-400 hover:text-white text-xs px-1.5 py-0.5 rounded bg-slate-800">✕</button>
+      </div>
+      <p class="text-xs text-slate-400">우측 해설 탭의 문구·수치·표를 직접 수정하려면 비밀번호를 입력하세요.</p>
+      <form id="pwForm" class="space-y-2.5">
+        <input id="pwInput" type="password" inputmode="numeric" autocomplete="off" placeholder="비밀번호 입력" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:border-amber-400 focus:outline-none text-sm text-white mono tracking-widest text-center" />
+        <p id="pwErr" class="hidden text-[11px] text-rose-400 text-center font-semibold">비밀번호가 일치하지 않습니다.</p>
+        <div class="flex items-center gap-2 pt-1">
+          <button type="button" id="pwCancelBtn" class="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">취소</button>
+          <button type="submit" class="flex-1 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-xs font-bold text-slate-950">잠금 해제</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // === 1. 상수 및 시뮬레이션 상태 변수 (WL-1218GFN20B 12V 54rpm 1:600 실사양) ===
+      const DT_MS = 20;
+      const MAX_DISP_MM = 21.2;
+      const DRUM_CIRC_MM = 2 * Math.PI * 4.0; // Ø8mm -> 25.13mm/rev
+      const PULSES_PER_REV = 7 * 600 * 4;     // 16,800 pulse/rev
+      const LOAD_RPM = 46.0;                  // 정격부하 46rpm -> 21.2mm 약 1.09s
+      const SPEED_MM_PER_MS = (LOAD_RPM / 60) * DRUM_CIRC_MM / 1000;
+
+      const FSR_TH = 45;
+      const FSR_HOLD_MS = 350;
+      const INRUSH_MASK_MS = 100;
+      const CURR_HOLD_REQ_MS = 50;
+      const NOLOAD_A = 0.085;                 // 무부하 85mA
+      const STALL_A = 0.80;                   // 구속 800mA (최대 장력 26.2N 대응)
+      const OVERCURR_A = 0.65;                // 구속(0.80A)의 81% 차단 (~20.7N)
+      const LOW_3S_V = 9.6;
+      const LOW_1S_V = 3.0;
+      const MAX_RUN_MS = 3200;
+
+      // 회로도 논리 크기 (우측 모터 블록 및 배선 여백 확보)
+      const CIRCUIT_W = 800;
+      const CIRCUIT_H = 460;
+
+      const PRESETS = {
+        auto:   { currA: 0.40, forceN: 11.5, name: '자동 적응(강성 k)' },
+        light:  { currA: 0.22, forceN: 5.0,  name: '약파지' },
+        std:    { currA: 0.40, forceN: 11.5, name: '표준' },
+        strong: { currA: 0.58, forceN: 18.0, name: '강파지' }
+      };
+
+      let state = 0; // 0:대기, 100:파지, 300:유지(0A), -100:복귀, -200:안전잠금
+      let stateMs = 0;
+      let dispMm = 0;
+      let prevDispMm = 0;
+      let prevForceN = 0;
+      let autoGripMode = true; // 기본값: 강성(k) 자동 적응 모드 활성화
+      let estStiffnessK = 0;
+      let earlyObjectContact = false; // 19.0mm 이전 물체 접촉 여부 플래그
+      let motorCurrA = 0;
+      let cableForceN = 0;
+      let sensedForceN = 0;
+      let currFilterMs = 0;
+      let simTempo = 1.0; // 수동 가동 템포 배율
+
+      let bandPressed = false;
+      let fsrPct = 8;
+      let fsrHoldMs = 0;
+      let fsrArmed = true;
+
+      let batt3SV = 11.8;
+      let batt1SV = 3.7;
+      let picoPowerOn = true;
+      let useSchottky = false; // 현행 회로: 쇼트키 없이 3.7V -> VSYS 직결 기본값
+      let hx80Sps = true;
+      let pinInserted = true;
+      let manualJam = false;
+
+      let gripCurrThA = PRESETS.auto.currA;
+      let gripForceThN = PRESETS.auto.forceN;
+
+      // 5손가락 상태 (엄지, 검지, 중지, 약지, 소지)
+      const FINGER_NAMES = ['엄지', '검지', '중지', '약지', '소지'];
+      const ASYM_CONTACT_MM = [7.2, 5.2, 8.9, 13.5, 19.1]; // 경사 물체 손가락별 표면 접촉 거리
+      let fingerManualLock = [false, false, false, false, false];
+      let fingerLockMm = [null, null, null, null, null];
+      let fingerLockedState = [false, false, false, false, false];
+      let fingerFlex = [0, 0, 0, 0, 0];
+      let seesawExag = true; // 시연용 시소 기울기 2x 과장 뷰 기본 활성화
+
+      const history = [];
+      const MAX_HIST = 240;
+      let simTimeSec = 0;
+      let dashTick = 0;
+
+      // === 2. DOM 참조 및 이벤트 ===
+      const el = (id) => document.getElementById(id);
+      const objSelect = el('objSelect');
+      const presetSelect = el('presetSelect');
+      const tempoSlider = el('tempoSlider');
+      const tempoVal = el('tempoVal');
+      const bandBtn = el('bandBtn');
+      const pinToggleBtn = el('pinToggleBtn');
+      const compPopup = el('compPopup');
+
+      const setLog = (msg) => { el('sysLog').textContent = msg; };
+
+      const syncScopeThresholdLabels = () => {
+        if (autoGripMode) {
+          el('scopeITh').textContent = `(자동 k감지 / 차단 ${OVERCURR_A.toFixed(2)}A)`;
+          el('scopeFTh').textContent = `(연성 4.5N ↔ 강성 17.5N)`;
+        } else {
+          el('scopeITh').textContent = `(임계 ${gripCurrThA.toFixed(2)}A / 차단 ${OVERCURR_A.toFixed(2)}A)`;
+          el('scopeFTh').textContent = `(임계 ${gripForceThN.toFixed(1)}N / 최대 26N)`;
+        }
+      };
+
+      const startPress = (e) => { if (e) e.preventDefault(); bandPressed = true; };
+      const endPress = () => { bandPressed = false; };
+      bandBtn.addEventListener('mousedown', startPress);
+      bandBtn.addEventListener('touchstart', startPress, { passive: false });
+      bandBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+      window.addEventListener('mouseup', endPress);
+      window.addEventListener('touchend', endPress);
+      window.addEventListener('touchcancel', endPress);
+
+      const isTypingTarget = (t) => t && (t.isContentEditable || ['INPUT', 'TEXTAREA'].includes(t.tagName));
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !el('pwModal').classList.contains('hidden')) {
+          el('pwModal').classList.add('hidden');
+          return;
+        }
+        if (e.code === 'Space') {
+          if (isTypingTarget(e.target) || !el('pwModal').classList.contains('hidden')) return;
+          if (document.activeElement && ['BUTTON', 'SELECT'].includes(document.activeElement.tagName)) {
+            document.activeElement.blur();
+          }
+          e.preventDefault();
+          if (!e.repeat) bandPressed = true;
+        }
+      });
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'Space') {
+          if (isTypingTarget(e.target) || !el('pwModal').classList.contains('hidden')) return;
+          e.preventDefault();
+          bandPressed = false;
+        }
+      });
+
+      presetSelect.addEventListener('change', (e) => {
+        autoGripMode = (e.target.value === 'auto');
+        const p = PRESETS[e.target.value] || PRESETS.std;
+        gripCurrThA = p.currA;
+        gripForceThN = p.forceN;
+        syncScopeThresholdLabels();
+        setLog(autoGripMode
+          ? '🤖 [자동 적응 모드] 접촉 후 변위당 장력 기울기(k=ΔF/Δx)로 종이컵·텀블러 강성을 구분해 파지 세기를 스스로 결정합니다.'
+          : `⚙️ 파지 세기 [${p.name}] 적용: 전류 ${gripCurrThA.toFixed(2)}A · 장력 ${gripForceThN.toFixed(1)}N`);
+      });
+
+      tempoSlider.addEventListener('input', (e) => {
+        simTempo = parseFloat(e.target.value) || 1.0;
+        tempoVal.textContent = simTempo.toFixed(2) + 'x';
+        setLog(`⏱️ 시뮬레이션 속도 ${simTempo.toFixed(2)}x 적용 (물리·타이머·파형 동기화)`);
+      });
+      tempoVal.addEventListener('click', () => {
+        simTempo = 1.0;
+        tempoSlider.value = '1.00';
+        tempoVal.textContent = '1.00x';
+        setLog('⏱️ 시뮬레이션 속도 1.00x(기본 속도)로 복귀했습니다.');
+      });
+
+      objSelect.addEventListener('change', () => {
+        for (let i = 0; i < 5; i++) {
+          if (!fingerManualLock[i]) fingerLockMm[i] = null;
+        }
+        setLog(`🎯 대상 변경: ${objSelect.options[objSelect.selectedIndex].text}`);
+      });
+
+      const togglePin = () => {
+        pinInserted = !pinInserted;
+        if (!pinInserted) {
+          cableForceN = 0; sensedForceN = 0; motorCurrA = 0; state = 0;
+          pinToggleBtn.textContent = '🚨 Ø3핀 분리됨!';
+          pinToggleBtn.className = 'text-[10px] mono px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40';
+          setLog('🚨 [기계식 비상 해제] Ø3 핀 분리! 슬라이더 연결이 끊어져 실리콘 복원력으로 손이 즉시 펴집니다.');
+        } else {
+          pinToggleBtn.textContent = 'Ø3핀 체결됨';
+          pinToggleBtn.className = 'text-[10px] mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+          setLog('✅ Ø3 비상 해제 핀 재체결 완료.');
+        }
+      };
+      pinToggleBtn.addEventListener('click', togglePin);
+
+      const exagToggleBtn = el('exagToggleBtn');
+      exagToggleBtn.addEventListener('click', () => {
+        seesawExag = !seesawExag;
+        if (seesawExag) {
+          exagToggleBtn.textContent = '기울기 2x 강조';
+          exagToggleBtn.className = 'text-[10px] mono px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-200 border border-violet-400/50 hover:bg-violet-500/35';
+          setLog('🔍 [시소 2x 강조 뷰 ON] 선접촉 정지 시 레버 기울기와 차동 당김 변위를 과장해 명확히 표시합니다.');
+        } else {
+          exagToggleBtn.textContent = '기울기 1x 정밀';
+          exagToggleBtn.className = 'text-[10px] mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700';
+          setLog('📏 [시소 1x 정밀 뷰] 실제 기구 비례 스케일로 시소 레버를 표시합니다.');
+        }
+      });
+
+      el('unlockFingersBtn').addEventListener('click', () => {
+        fingerManualLock = [false, false, false, false, false];
+        fingerLockMm = [null, null, null, null, null];
+        setLog('🔓 손가락 수동 선접촉 고정(Lock)을 모두 해제했습니다.');
+      });
+
+      el('resetBtn').addEventListener('click', () => {
+        state = 0; stateMs = 0; dispMm = 0; motorCurrA = 0; cableForceN = 0; sensedForceN = 0;
+        currFilterMs = 0; estStiffnessK = 0; earlyObjectContact = false;
+        batt3SV = 11.8; batt1SV = 3.7; picoPowerOn = true; pinInserted = true; manualJam = false;
+        const p = PRESETS[presetSelect.value] || PRESETS.auto;
+        gripCurrThA = p.currA; gripForceThN = p.forceN;
+        syncScopeThresholdLabels();
+        compPopup.classList.add('hidden');
+        fingerManualLock.fill(false); fingerLockMm.fill(null); fingerLockedState.fill(false); history.length = 0;
+        pinToggleBtn.textContent = 'Ø3핀 체결됨';
+        pinToggleBtn.className = 'text-[10px] mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        setLog('🔄 시뮬레이터가 초기 영점(State 0)으로 리셋되었습니다.');
+      });
+
+      el('csvBtn').addEventListener('click', () => {
+        if (!history.length) return setLog('⚠️ 저장할 파형 데이터가 없습니다.');
+        const rows = ['time_s,state,disp_mm,encoder_pulse,current_A,tension_N,batt3S_V'];
+        history.forEach(r => {
+          const pulses = Math.round((r.d / DRUM_CIRC_MM) * PULSES_PER_REV);
+          rows.push(`${r.t.toFixed(2)},${r.st},${r.d.toFixed(2)},${pulses},${r.i.toFixed(4)},${r.f.toFixed(2)},${batt3SV.toFixed(2)}`);
+        });
+        const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'origami_hand_wl1218gfn20b_log.csv';
+        a.click();
+        setLog('📥 CSV 계측 로그 다운로드 완료!');
+      });
+
+      // 우측 3종 슬라이드 드로어 열기/전환/닫기
+      const DRAWER_IDS = ['hwDrawer', 'specDrawer', 'safeDrawer'];
+      const toggleDrawer = (targetId, forceOpen = false) => {
+        const target = el(targetId);
+        const willOpen = forceOpen ? true : target.classList.contains('translate-x-full');
+        DRAWER_IDS.forEach(id => el(id).classList.add('translate-x-full'));
+        if (willOpen) target.classList.remove('translate-x-full');
+      };
+
+      el('openHwBtn').addEventListener('click', () => toggleDrawer('hwDrawer'));
+      el('openSpecBtn').addEventListener('click', () => toggleDrawer('specDrawer'));
+      el('openSafeBtn').addEventListener('click', () => toggleDrawer('safeDrawer'));
+      document.querySelectorAll('[data-goto]').forEach(btn => {
+        btn.addEventListener('click', () => toggleDrawer(btn.dataset.goto, true));
+      });
+      document.querySelectorAll('[data-close]').forEach(btn => {
+        btn.addEventListener('click', () => el(btn.dataset.close).classList.add('translate-x-full'));
+      });
+
+      // === 2-B. 해설 탭 비밀번호(2026) 편집 잠금 해제 · 자동 저장 · HTML 내보내기 ===
+      const DOC_EDIT_PW = '2026';
+      const DOC_STORAGE_KEY = 'origami_sim_drawer_docs_v1';
+      const EDITABLE_IDS = ['hwHead', 'hwContent', 'specHead', 'specContent', 'safeHead', 'safeContent'];
+      const defaultDocs = {};
+      let docEditMode = false;
+      let resetConfirmTimer = null;
+
+      EDITABLE_IDS.forEach(id => { defaultDocs[id] = el(id).innerHTML; });
+      try {
+        const savedRaw = localStorage.getItem(DOC_STORAGE_KEY);
+        if (savedRaw) {
+          const savedDocs = JSON.parse(savedRaw);
+          EDITABLE_IDS.forEach(id => {
+            if (typeof savedDocs[id] === 'string') el(id).innerHTML = savedDocs[id];
+          });
+        }
+      } catch (_) {}
+
+      const saveDocsToStorage = () => {
+        try {
+          const payload = {};
+          EDITABLE_IDS.forEach(id => { payload[id] = el(id).innerHTML; });
+          localStorage.setItem(DOC_STORAGE_KEY, JSON.stringify(payload));
+        } catch (_) {}
+      };
+
+      EDITABLE_IDS.forEach(id => {
+        el(id).addEventListener('input', saveDocsToStorage);
+      });
+
+      const setDocEditMode = (enabled) => {
+        docEditMode = enabled;
+        EDITABLE_IDS.forEach(id => {
+          const node = el(id);
+          node.contentEditable = enabled ? 'true' : 'false';
+          node.spellcheck = false;
+        });
+        document.querySelectorAll('[data-edit-bar]').forEach(bar => {
+          bar.classList.toggle('hidden', !enabled);
+        });
+        document.querySelectorAll('[data-edit-btn]').forEach(btn => {
+          if (enabled) {
+            btn.textContent = '🔓 잠금';
+            btn.className = 'px-2 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-[11px] font-bold text-slate-950 border border-amber-300';
+          } else {
+            btn.textContent = '🔒 편집';
+            btn.className = 'px-2 py-1 rounded-lg bg-amber-900/50 hover:bg-amber-800/70 text-[11px] font-bold text-amber-300 border border-amber-600/40';
+          }
+        });
+        if (!enabled) {
+          saveDocsToStorage();
+          setLog('💾 해설 수정 내용이 저장되고 편집 잠금 상태로 전환되었습니다.');
+        } else {
+          setLog('✏️ 해설 편집 모드 활성화! 제목·본문·수치·표를 클릭해 자유롭게 수정하세요.');
+        }
+      };
+
+      const pwModal = el('pwModal');
+      const pwInput = el('pwInput');
+      const pwErr = el('pwErr');
+      const closePwModal = () => { pwModal.classList.add('hidden'); pwInput.value = ''; pwErr.classList.add('hidden'); };
+
+      document.querySelectorAll('[data-edit-btn]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (docEditMode) {
+            setDocEditMode(false);
+          } else {
+            pwErr.classList.add('hidden');
+            pwInput.value = '';
+            pwModal.classList.remove('hidden');
+            setTimeout(() => pwInput.focus(), 30);
+          }
+        });
+      });
+
+      el('pwCloseBtn').addEventListener('click', closePwModal);
+      el('pwCancelBtn').addEventListener('click', closePwModal);
+      pwModal.addEventListener('click', (e) => { if (e.target === pwModal) closePwModal(); });
+
+      el('pwForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (pwInput.value.trim() === DOC_EDIT_PW) {
+          closePwModal();
+          setDocEditMode(true);
+        } else {
+          pwErr.classList.remove('hidden');
+          pwInput.select();
+        }
+      });
+
+      document.querySelectorAll('[data-lock-doc]').forEach(btn => {
+        btn.addEventListener('click', () => setDocEditMode(false));
+      });
+
+      document.querySelectorAll('[data-add-card]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const container = el(btn.dataset.addCard);
+          if (!container) return;
+          const card = document.createElement('div');
+          card.className = 'bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-1.5';
+          card.innerHTML = '<h3 class="font-bold text-amber-300">새 설명 항목 제목</h3><p>• 여기에 추가할 설명 내용을 입력하세요.</p>';
+          container.appendChild(card);
+          container.scrollTop = container.scrollHeight;
+          saveDocsToStorage();
+          setLog('➕ 새 설명 카드가 하단에 추가되었습니다.');
+        });
+      });
+
+      document.querySelectorAll('[data-reset-doc]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (!btn.dataset.armed) {
+            btn.dataset.armed = '1';
+            btn.textContent = '정말 초기화? (클릭)';
+            clearTimeout(resetConfirmTimer);
+            resetConfirmTimer = setTimeout(() => {
+              delete btn.dataset.armed;
+              btn.textContent = '↺ 초기화';
+            }, 3000);
+            return;
+          }
+          clearTimeout(resetConfirmTimer);
+          document.querySelectorAll('[data-reset-doc]').forEach(b => {
+            delete b.dataset.armed;
+            b.textContent = '↺ 초기화';
+          });
+          EDITABLE_IDS.forEach(id => { el(id).innerHTML = defaultDocs[id]; });
+          try { localStorage.removeItem(DOC_STORAGE_KEY); } catch (_) {}
+          setLog('↺ 모든 해설 탭 내용이 초기 원본으로 복구되었습니다.');
+        });
+      });
+
+      document.querySelectorAll('[data-export-html]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          saveDocsToStorage();
+          const clone = document.documentElement.cloneNode(true);
+          clone.querySelectorAll('[contenteditable]').forEach(n => {
+            n.removeAttribute('contenteditable');
+            n.removeAttribute('spellcheck');
+          });
+          clone.querySelectorAll('[data-edit-bar], #pwModal, #compPopup').forEach(n => n.classList.add('hidden'));
+          clone.querySelectorAll('#hwDrawer, #specDrawer, #safeDrawer').forEach(n => n.classList.add('translate-x-full'));
+          clone.querySelectorAll('[data-edit-btn]').forEach(b => {
+            b.textContent = '🔒 편집';
+            b.className = 'px-2 py-1 rounded-lg bg-amber-900/50 hover:bg-amber-800/70 text-[11px] font-bold text-amber-300 border border-amber-600/40';
+          });
+          const cFill = clone.querySelector('#bandHoldFill');
+          if (cFill) cFill.style.height = '0%';
+          const cIcon = clone.querySelector('#bandBtnIcon');
+          const cT1 = clone.querySelector('#bandBtnTxt1');
+          const cT2 = clone.querySelector('#bandBtnTxt2');
+          const cSub = clone.querySelector('#bandBtnSub');
+          if (cIcon) cIcon.textContent = '💪';
+          if (cT1) cT1.textContent = '파지';
+          if (cT2) cT2.textContent = '작동';
+          if (cSub) cSub.textContent = '0.35s';
+          const htmlBlob = new Blob(['<!DOCTYPE html>\n' + clone.outerHTML], { type: 'text/html;charset=utf-8;' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(htmlBlob);
+          a.download = 'origami_hand_simulator_edited.html';
+          a.click();
+          setLog('📥 수정된 해설이 영구 반영된 HTML 파일(origami_hand_simulator_edited.html)을 저장했습니다!');
+        });
+      });
+
+      // === 3. 캔버스 리사이즈 관리 (레이아웃 늘어남 원천 차단) ===
+      const canvases = {
+        circuit: { c: el('circuitCanvas'), w: el('circuitWrap') },
+        side:    { c: el('sideCanvas'),    w: el('sideWrap') },
+        top:     { c: el('topCanvas'),     w: el('topWrap') },
+        scope:   { c: el('scopeCanvas'),   w: el('scopeWrap') }
+      };
+
+      function syncCanvasSizes() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        Object.values(canvases).forEach(({ c, w }) => {
+          if (!c || !w) return;
+          const cw = w.clientWidth || 300;
+          const ch = w.clientHeight || 200;
+          const pw = Math.round(cw * dpr);
+          const ph = Math.round(ch * dpr);
+          if (c.width !== pw || c.height !== ph) {
+            c.width = pw;
+            c.height = ph;
+          }
+        });
+      }
+      window.addEventListener('resize', syncCanvasSizes);
+      if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(() => syncCanvasSizes());
+        Object.values(canvases).forEach(({ w }) => { if (w) ro.observe(w); });
+      }
+
+      // === 4. 회로도 전 모듈(8종) 클릭 팝업 및 기구학 뷰 인터랙션 ===
+      const HITBOXES = [
+        { id: 'bt2',  x: 245, y: 12,  w: 215, h: 46,  title: 'BT2: 3.7V 1S LiPo ➔ Pico VSYS(Pin 39)' },
+        { id: 'pico', x: 308, y: 98,  w: 146, h: 240, title: 'U1: Raspberry Pi Pico WH (RP2040 · PIO)' },
+        { id: 'fsr',  x: 24,  y: 98,  w: 132, h: 68,  title: 'J3: FSR402 상완 밴드 센서 (+ R1 10kΩ)' },
+        { id: 'lc',   x: 24,  y: 212, w: 226, h: 92,  title: 'J2/J6: 5kg 로드셀 & HX711 (80SPS)' },
+        { id: 'bt1',  x: 24,  y: 344, w: 134, h: 72,  title: 'BT1: 18650×3셀 + 3S BMS (구동 전원)' },
+        { id: 'ina',  x: 182, y: 344, w: 102, h: 72,  title: 'U2: INA219 하이사이드 전류 센서' },
+        { id: 'drv',  x: 490, y: 165, w: 104, h: 150, title: 'U3: TB6612FNG H-Bridge 모터 드라이버' },
+        { id: 'mot',  x: 618, y: 165, w: 158, h: 150, title: 'J1: WL-1218GFN20B (12V 54rpm Long축)' }
+      ];
+      el('popClose').addEventListener('click', () => compPopup.classList.add('hidden'));
+
+      canvases.circuit.c.addEventListener('click', (e) => {
+        const rect = canvases.circuit.c.getBoundingClientRect();
+        const scale = Math.min(rect.width / CIRCUIT_W, rect.height / CIRCUIT_H);
+        const ox = (rect.width - CIRCUIT_W * scale) / 2;
+        const oy = (rect.height - CIRCUIT_H * scale) / 2;
+        const lx = (e.clientX - rect.left - ox) / scale;
+        const ly = (e.clientY - rect.top - oy) / scale;
+
+        const hit = HITBOXES.find(b => lx >= b.x && lx <= b.x + b.w && ly >= b.y && ly <= b.y + b.h);
+        if (!hit) { compPopup.classList.add('hidden'); return; }
+
+        el('popTitle').textContent = hit.title;
+        const body = el('popBody');
+        compPopup.classList.remove('hidden');
+
+        if (hit.id === 'bt2') {
+          const renderBt2 = () => {
+            body.innerHTML = `
+              <p class="text-[11px] text-slate-400">${useSchottky ? '쇼트키 다이오드(D1) 장착됨: USB(5V) 동시 연결 시 배터리 역충전을 자동 차단합니다.' : '현행 직결 모드: 단독 구동은 완벽히 작동하지만, PC USB 연결 시에는 반드시 배터리를 먼저 분리해야 합니다!'}</p>
+              <div class="flex items-center justify-between"><span>역전류 방지 D1(쇼트키):</span>
+                <button id="pBtnD1" class="px-2 py-0.5 rounded font-bold ${useSchottky ? 'bg-amber-500 text-slate-950' : 'bg-slate-700 text-slate-200'}">${useSchottky ? '장착됨 (1N5819)' : '미장착 (현행 직결)'}</button>
+              </div>
+              <div class="flex items-center justify-between"><span>Pico 전원 스위치:</span>
+                <button id="pBtnOn" class="px-2 py-0.5 rounded font-bold ${picoPowerOn ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}">${picoPowerOn ? 'ON' : 'OFF'}</button>
+              </div>
+              <div><div class="flex justify-between mono"><span>1S 전압 (PCM 3.0V 컷)</span><span id="p1SV">${batt1SV.toFixed(2)}V</span></div>
+              <input id="p1SRange" type="range" min="2.7" max="4.2" step="0.1" value="${batt1SV}" class="w-full accent-sky-400"/></div>`;
+            el('pBtnD1').onclick = () => {
+              useSchottky = !useSchottky;
+              setLog(useSchottky ? '🛡️ D1(1N5819) 쇼트키 다이오드 보호 배선으로 전환됨' : '⚡ 현행 3.7V LiPo ➔ VSYS 직결 배선으로 전환됨 (USB 연결 시 배터리 분리 필수)');
+              renderBt2();
+            };
+            el('pBtnOn').onclick = () => { picoPowerOn = !picoPowerOn; renderBt2(); };
+            el('p1SRange').oninput = (ev) => { batt1SV = +ev.target.value; el('p1SV').textContent = batt1SV.toFixed(2) + 'V'; };
+          };
+          renderBt2();
+        } else if (hit.id === 'pico') {
+          const encPulses = Math.round((dispMm / DRUM_CIRC_MM) * PULSES_PER_REV);
+          body.innerHTML = `
+            <p class="text-[11px] text-slate-400">RP2040 듀얼코어 제어기 · 50Hz FSM 루프 및 하드웨어 PIO 쿼드러처 카운터(최대 15.12kHz)를 구동합니다.</p>
+            <div class="mono text-[11px] bg-slate-950 p-2 rounded border border-slate-800 space-y-1">
+              <div>• 전원 상태: <span class="${picoPowerOn && batt1SV >= LOW_1S_V ? 'text-emerald-300' : 'text-rose-400'}">${picoPowerOn && batt1SV >= LOW_1S_V ? '정상 구동 (+3.3V)' : '차단됨'}</span></div>
+              <div>• 현재 상태: <span class="text-sky-300">State ${state}</span></div>
+              <div>• PIO 엔코더: <span class="text-purple-300">${encPulses.toLocaleString()} pulse</span></div>
+            </div>`;
+        } else if (hit.id === 'bt1') {
+          body.innerHTML = `
+            <p class="text-[11px] text-slate-400">모터 전용 18650 3S 배터리팩(완충 12.6V, 저전압 차단 9.6V)입니다.</p>
+            <div><div class="flex justify-between mono"><span>3S 전압</span><span id="p3SV">${batt3SV.toFixed(1)}V</span></div>
+            <input id="p3SRange" type="range" min="8.8" max="12.6" step="0.2" value="${batt3SV}" class="w-full accent-amber-400"/></div>`;
+          el('p3SRange').oninput = (ev) => { batt3SV = +ev.target.value; el('p3SV').textContent = batt3SV.toFixed(1) + 'V'; };
+        } else if (hit.id === 'lc') {
+          body.innerHTML = `
+            <p class="text-[11px] text-slate-400">5kg(49N) 로드셀 + HX711(3.3V). C1(100nF) 차동 필터 및 RATE=HIGH 점퍼 기반 80SPS 고속 샘플링이 적용되었습니다.</p>
+            <div class="flex items-center justify-between"><span>샘플링 속도:</span>
+              <button id="pSps" class="px-2 py-0.5 rounded font-bold bg-sky-600 text-white mono">${hx80Sps ? '80 SPS (12.5ms)' : '10 SPS (100ms)'}</button>
+            </div>`;
+          el('pSps').onclick = (ev) => { hx80Sps = !hx80Sps; ev.target.textContent = hx80Sps ? '80 SPS (12.5ms)' : '10 SPS (100ms)'; };
+        } else if (hit.id === 'fsr') {
+          body.innerHTML = `<p class="text-[11px] text-slate-400">상완 수축 시 저항이 감소해 GP26(ADC0) 분압 전압이 상승합니다. (≥45%, 0.35초 유지 시 동작 토글)</p>
+            <div class="mono bg-slate-950 p-2 rounded border border-slate-800">현재 압력: ${fsrPct.toFixed(0)}% (${(3.3 * fsrPct / 100).toFixed(2)}V)</div>`;
+        } else if (hit.id === 'ina') {
+          body.innerHTML = `<div class="mono text-[11px] bg-slate-950 p-2 rounded border border-slate-800 space-y-1">
+            <div>• 무부하/정격: 0.085A / 0.145A</div>
+            <div class="text-amber-300">• 파지 판정: ${gripCurrThA.toFixed(2)}A (50ms 연속)</div>
+            <div class="text-rose-400">• 과전류 차단: ${OVERCURR_A.toFixed(2)}A (Stall 0.80A)</div></div>`;
+        } else if (hit.id === 'drv') {
+          const modeTxt = state === 100 ? '정회전 (AIN1=H, AIN2=L)' : (state === -100 ? '역회전 (AIN1=L, AIN2=H)' : '단락제동/대기 (0.000A)');
+          body.innerHTML = `
+            <p class="text-[11px] text-slate-400">MOSFET H-Bridge 드라이버 · 권장 동작전압 VM 4.5~13.5V(절대최대 15V), 연속 1.2A 사양입니다.</p>
+            <div class="mono text-[11px] bg-slate-950 p-2 rounded border border-slate-800 space-y-1">
+              <div>• 구동 상태: <span class="text-purple-300">${modeTxt}</span></div>
+              <div>• 공급 전압(VM): <span class="text-amber-300">${batt3SV.toFixed(1)}V</span></div>
+            </div>`;
+        } else if (hit.id === 'mot') {
+          body.innerHTML = `
+            <p class="text-[11px] text-slate-300"><strong>WL-1218GFN20B</strong> (12V, 1:600, 54rpm, Long축 Ø3×20mm, 7PPR Open-Drain 홀 엔코더)</p>
+            <div class="flex items-center justify-between"><span>강제 기어 구속 시험:</span>
+              <button id="pJam" class="px-2 py-0.5 rounded font-bold ${manualJam ? 'bg-rose-600 text-white' : 'bg-slate-800 text-slate-300'}">${manualJam ? '구속 ON' : '정상'}</button>
+            </div>`;
+          el('pJam').onclick = (ev) => { manualJam = !manualJam; ev.target.textContent = manualJam ? '구속 ON' : '정상'; };
+        }
+      });
+
+      // 측면 뷰 Ø3 해제핀 클릭 판정 (체결 y=122 / 분리 y=100 모두 대응)
+      canvases.side.c.addEventListener('click', (e) => {
+        const rect = canvases.side.c.getBoundingClientRect();
+        const scale = Math.min(rect.width / 360, rect.height / 250);
+        const ox = (rect.width - 360 * scale) / 2;
+        const oy = (rect.height - 250 * scale) / 2;
+        const lx = (e.clientX - rect.left - ox) / scale;
+        const ly = (e.clientY - rect.top - oy) / scale;
+        const pinX = 108 - (dispMm / MAX_DISP_MM) * 30;
+        const pinY = pinInserted ? 122 : 100;
+        if (Math.hypot(lx - pinX, ly - pinY) < 20) togglePin();
+      });
+
+      // 평면 뷰 손가락 관절·손끝 좌표 계산 및 클릭 Lock 토글
+      const TOP_FINGER_GEOM = [
+        { bx: 102, by: 124, ex: 50,  ey: 102, cx: 112, cy: 56 }, // 엄지 (대향 굴곡)
+        { bx: 140, by: 78,  ex: 140, ey: 18,  cx: 140, cy: 66 }, // 검지
+        { bx: 182, by: 78,  ex: 182, ey: 14,  cx: 182, cy: 64 }, // 중지
+        { bx: 225, by: 78,  ex: 225, ey: 18,  cx: 225, cy: 66 }, // 약지
+        { bx: 265, by: 78,  ex: 265, ey: 24,  cx: 265, cy: 68 }  // 소지
+      ];
+      const getTopFingerPose = (i) => {
+        const g = TOP_FINGER_GEOM[i];
+        const fl = fingerFlex[i];
+        const tx = g.ex + (g.cx - g.ex) * fl;
+        const ty = g.ey + (g.cy - g.ey) * fl;
+        const mx = i === 0 ? (g.bx + tx) * 0.5 - 7 * (1 - fl * 0.4) : g.bx;
+        const my = i === 0 ? (g.by + ty) * 0.5 + 5 : (g.by + ty) * 0.5;
+        return { bx: g.bx, by: g.by, mx, my, tx, ty };
+      };
+
+      canvases.top.c.addEventListener('click', (e) => {
+        const rect = canvases.top.c.getBoundingClientRect();
+        const scale = Math.min(rect.width / 330, rect.height / 250);
+        const ox = (rect.width - 330 * scale) / 2;
+        const oy = (rect.height - 250 * scale) / 2;
+        const lx = (e.clientX - rect.left - ox) / scale;
+        const ly = (e.clientY - rect.top - oy) / scale;
+        for (let i = 0; i < 5; i++) {
+          const p = getTopFingerPose(i);
+          if (Math.hypot(lx - p.tx, ly - p.ty) < 20 || Math.hypot(lx - p.mx, ly - p.my) < 15) {
+            fingerManualLock[i] = !fingerManualLock[i];
+            fingerLockMm[i] = fingerManualLock[i] ? fingerFlex[i] * MAX_DISP_MM : null;
+            setLog(`${fingerManualLock[i] ? '🔒' : '🔓'} [${FINGER_NAMES[i]}] 선접촉 고정 ${fingerManualLock[i] ? '설정 ➔ 시소 레버가 기울며 나머지 손가락을 2배속 차동 당김!' : '해제'}`);
+            break;
+          }
+        }
+      });
+
+      // === 5. 50Hz 물리 & 유한상태기계(FSM) 제어 루프 (가동 템포 배율 동기화) ===
+      setInterval(() => {
+        const effDt = DT_MS * simTempo;
+        simTimeSec += effDt / 1000;
+        const mcuAlive = picoPowerOn && batt1SV >= LOW_1S_V;
+
+        // FSR 입력 시뮬레이션
+        const targetFsr = bandPressed ? 78 : 8;
+        fsrPct += (targetFsr - fsrPct) * Math.min(1, 0.35 * Math.max(0.5, simTempo));
+
+        if (!mcuAlive) {
+          state = 0;
+          motorCurrA = 0;
+        } else {
+          // 0.35초 홀드 에지 트리거
+          let trig = false;
+          if (fsrPct >= FSR_TH) {
+            fsrHoldMs += effDt;
+            if (fsrHoldMs >= FSR_HOLD_MS && fsrArmed) {
+              trig = true;
+              fsrArmed = false;
+            }
+          } else {
+            fsrHoldMs = 0;
+            fsrArmed = true;
+          }
+
+          // 저전압 감시
+          if (batt3SV < LOW_3S_V && (state === 100 || state === -100)) {
+            state = -200; stateMs = 0; motorCurrA = 0;
+            setLog('🚨 [저전압 보호] 3S 배터리 9.6V 미만 감지! State -200 안전 잠금');
+          }
+
+          // 핀 분리 시 슬라이더 복원
+          if (!pinInserted) {
+            dispMm = Math.max(0, dispMm - SPEED_MM_PER_MS * effDt * 2.4);
+            cableForceN = 0; sensedForceN = 0; motorCurrA = 0;
+          } else if (state === 0) {
+            motorCurrA = 0;
+            cableForceN = Math.max(0, cableForceN * 0.9);
+            sensedForceN = cableForceN;
+            if (trig) {
+              if (batt3SV < LOW_3S_V) {
+                state = -200;
+                setLog('🚨 3S 전압 부족(<9.6V)으로 기동이 거부되었습니다.');
+              } else {
+                state = 100; stateMs = 0; currFilterMs = 0;
+                estStiffnessK = 0; earlyObjectContact = false;
+                if (autoGripMode) {
+                  gripCurrThA = PRESETS.auto.currA;
+                  gripForceThN = PRESETS.auto.forceN;
+                }
+                setLog('▶️ [State 100] 정회전 파지 시작 (초기 100ms 돌입전류 마스킹)');
+              }
+            }
+          } else if (state === 100) {
+            stateMs += effDt;
+            const mode = objSelect.value;
+            const jammed = manualJam || (mode === 'jam' && dispMm >= 8.5);
+            prevDispMm = dispMm;
+            prevForceN = cableForceN;
+
+            // 물체 포위 접촉 시작 행정 (빈손은 19.2mm에서 90° 끝벽 스토퍼 및 손바닥에 걸림)
+            let contactStart = 99;
+            if (mode === 'cup' || mode === 'paper') contactStart = 11.6;
+            else if (mode === 'asym') contactStart = 10.2;
+
+            for (let i = 0; i < 5; i++) {
+              if (!fingerManualLock[i]) {
+                fingerLockMm[i] = mode === 'asym' ? ASYM_CONTACT_MM[i] : null;
+              }
+            }
+
+            if (!jammed) {
+              const loadSlow = Math.max(0.32, 1 - cableForceN / 34);
+              dispMm = Math.min(MAX_DISP_MM, dispMm + SPEED_MM_PER_MS * effDt * loadSlow);
+            }
+
+            // 장력 모델: 복원 테이프(0~2.8N) + 물체 반력 OR 빈손 끝단 스토퍼 걸림(≥19.2mm)
+            const tapeN = (dispMm / MAX_DISP_MM) * 2.8;
+            const pullInN = (mode === 'cup' || mode === 'paper' || mode === 'asym') && dispMm > 5.5
+              ? Math.min(0.8, (dispMm - 5.5) * 0.14)
+              : 0;
+            let objN = 0;
+            if (jammed) {
+              objN = 29.0;
+            } else if (mode === 'cup' && dispMm > contactStart) {
+              objN = (dispMm - contactStart) * 6.8;  // 고강성 텀블러 (빠른 장력 상승)
+            } else if (mode === 'paper' && dispMm > contactStart) {
+              objN = (dispMm - contactStart) * 1.15; // 저강성 종이컵 (완만한 장력 상승)
+            } else if (mode === 'asym' && dispMm > contactStart) {
+              objN = (dispMm - contactStart) * 3.1;  // 중강성 경사 물체
+            } else if (mode === 'empty' && dispMm > 19.2) {
+              // 빈손 닫힘: 허공을 지나 19.2mm 이후 90° 상자 끝벽 스토퍼 및 손바닥에 물리적으로 걸림!
+              objN = (dispMm - 19.2) * 9.5;
+            }
+            cableForceN = Math.min(27.5, tapeN + pullInN + objN);
+
+            // 19.0mm 이전에 유의미한 반력(>3.6N)이나 수동 손가락 Lock이 있으면 '물체 접촉'으로 기록
+            const hasManualLock = fingerManualLock.some(Boolean);
+            if ((dispMm < 19.0 && cableForceN > 3.6) || hasManualLock) {
+              earlyObjectContact = true;
+            }
+
+            // [자동 적응 모드] 물체 접촉 직후 강성 기울기 k = ΔF / Δx 계산 -> 연성(4.5N) vs 강성(17.5N) 대폭 분기
+            if (autoGripMode && !jammed && mode !== 'empty' && dispMm > contactStart + 0.18) {
+              const dx = dispMm - prevDispMm;
+              if (dx > 0.002) {
+                const instK = (cableForceN - prevForceN) / dx;
+                estStiffnessK = estStiffnessK > 0 ? estStiffnessK * 0.55 + instK * 0.45 : instK;
+                if (estStiffnessK < 2.4) {
+                  gripForceThN = 4.5; gripCurrThA = 0.21;  // 연성 종이컵: 4.5N 약파지 잠금
+                } else if (estStiffnessK < 4.8) {
+                  gripForceThN = 11.0; gripCurrThA = 0.39; // 중강성/경사: 11.0N 표준 잠금
+                } else {
+                  gripForceThN = 17.5; gripCurrThA = 0.56; // 고강성 텀블러: 17.5N 강파지 잠금
+                }
+                el('scopeITh').textContent = `(자동 k=${estStiffnessK.toFixed(1)} ➔ ${gripCurrThA.toFixed(2)}A)`;
+                el('scopeFTh').textContent = `(자동 목표 ${gripForceThN.toFixed(1)}N / 최대 26N)`;
+              }
+            }
+
+            // WL-1218GFN20B 선형 토크-전류 방정식: I(T) = 0.085 + 0.715 * (T / 26.2)
+            const inrushA = stateMs < INRUSH_MASK_MS ? 0.38 * (1 - stateMs / INRUSH_MASK_MS) : 0;
+            const steadyA = NOLOAD_A + (STALL_A - NOLOAD_A) * (cableForceN / 26.2);
+            motorCurrA = Math.min(STALL_A, steadyA + inrushA + (Math.random() - 0.5) * 0.006);
+            sensedForceN += (cableForceN - sensedForceN) * (hx80Sps ? 0.72 : 0.20);
+
+            if (stateMs >= INRUSH_MASK_MS) {
+              if (motorCurrA >= OVERCURR_A) {
+                state = -200; stateMs = 0; motorCurrA = 0;
+                setLog(`🚨 [과전류 차단] ${OVERCURR_A.toFixed(2)}A 초과 감지! 기어 보호 State -200 잠금 (밴드 재입력 시 영점 복귀)`);
+              } else if (stateMs >= MAX_RUN_MS) {
+                state = -200; stateMs = 0; motorCurrA = 0;
+                setLog('🚨 [구동 타임아웃] 3.2초 초과! State -200 안전 잠금');
+              } else {
+                // 빈손일 때는 스토퍼 걸림 기준(0.34A / 9.5N), 물체 파지 시에는 설정 임계값 적용
+                const effCurrTh = (!earlyObjectContact && dispMm >= 19.0) ? 0.34 : gripCurrThA;
+                const effForceTh = (!earlyObjectContact && dispMm >= 19.0) ? 9.5 : gripForceThN;
+
+                if (motorCurrA >= effCurrTh) currFilterMs += effDt;
+                else currFilterMs = 0;
+
+                if (currFilterMs >= CURR_HOLD_REQ_MS || sensedForceN >= effForceTh || dispMm >= MAX_DISP_MM - 0.04) {
+                  if (!earlyObjectContact && dispMm >= 19.0) {
+                    // 중도 물체 접촉 없이 말단 스토퍼(≥19.2mm)에 걸린 경우 -> 빈손 판정 후 즉시 자동 복귀!
+                    state = -100; stateMs = 0;
+                    setLog(`↩️ [빈손 끝단 걸림 감지] ${dispMm.toFixed(1)}mm 스토퍼 걸림(${sensedForceN.toFixed(1)}N) · 중도 물체 없음 ➔ 자동 영점 복귀!`);
+                  } else {
+                    state = 300; stateMs = 0; motorCurrA = 0;
+                    const autoTag = autoGripMode ? ` [자동 k=${estStiffnessK.toFixed(1)}N/mm]` : '';
+                    setLog(`🔒 [State 300 파지 잠금]${autoTag} 장력 ${sensedForceN.toFixed(1)}N 도달 ➔ 0.000A 자기잠금 유지!`);
+                  }
+                }
+              }
+            }
+          } else if (state === 300) {
+            // 웜기어 자기잠금 유지 (전류 0.000A, 파지력 유지)
+            stateMs += effDt;
+            motorCurrA = 0;
+            sensedForceN += (cableForceN - sensedForceN) * 0.25;
+            if (trig) {
+              state = -100; stateMs = 0;
+              setLog('↩️ [State -100] 상완 밴드 재입력 감지 ➔ 역회전 엔코더 영점(0mm) 복귀');
+            }
+          } else if (state === -100) {
+            // 역회전 원점 복귀
+            stateMs += effDt;
+            dispMm = Math.max(0, dispMm - SPEED_MM_PER_MS * effDt * 1.08);
+            cableForceN = Math.max(0, (dispMm / MAX_DISP_MM) * 2.4);
+            sensedForceN += (cableForceN - sensedForceN) * (hx80Sps ? 0.65 : 0.2);
+            motorCurrA = NOLOAD_A + 0.025 + (Math.random() - 0.5) * 0.006;
+
+            if (dispMm <= 0.05) {
+              dispMm = 0; cableForceN = 0; sensedForceN = 0; motorCurrA = 0; estStiffnessK = 0;
+              for (let i = 0; i < 5; i++) {
+                if (!fingerManualLock[i]) fingerLockMm[i] = null;
+              }
+              state = 0; stateMs = 0;
+              setLog('✅ [State 0] 엔코더 영점(0 pulse) 복귀 완료 · 스냅 도래 와이어 처짐 방지');
+            } else if (stateMs >= MAX_RUN_MS) {
+              state = -200; stateMs = 0; motorCurrA = 0;
+              setLog('🚨 [복귀 타임아웃] 안전 잠금(State -200)');
+            }
+          } else if (state === -200) {
+            // 안전 잠금 (밴드 재입력 시 대상 물체 변경 없이 자동 원점 복귀)
+            stateMs += effDt;
+            motorCurrA = 0;
+            sensedForceN += (cableForceN - sensedForceN) * 0.2;
+            if (trig) {
+              if (batt3SV < LOW_3S_V) {
+                setLog('⚠️ [복귀 거부] 3S 배터리 전압(9.6V 이상)을 먼저 회복해 주세요!');
+              } else {
+                manualJam = false;
+                state = -100; stateMs = 0;
+                setLog('🔓 [잠금 해제 & 복귀] 밴드 재입력 확인 ➔ State -100 엔코더 영점 복귀 시작!');
+              }
+            }
+          }
+        }
+
+        // 3단 이진 트리(D -> C -> A·B) 변위 보존(2u = uL + uR) 차동 기구학 솔버
+        if (!pinInserted) {
+          fingerFlex.fill(0);
+          fingerLockedState.fill(false);
+        } else {
+          const modeNow = objSelect.value;
+          const uMain = Math.max(0, Math.min(1, dispMm / MAX_DISP_MM));
+          const caps = [1, 1, 1, 1, 1];
+          for (let i = 0; i < 5; i++) {
+            if (fingerManualLock[i] && fingerLockMm[i] !== null) {
+              caps[i] = Math.max(0, Math.min(1, fingerLockMm[i] / MAX_DISP_MM));
+            } else if (modeNow === 'asym') {
+              caps[i] = ASYM_CONTACT_MM[i] / MAX_DISP_MM;
+            }
+          }
+
+          // 1:1 시소 분배 함수: 한쪽이 먼저 닿아 멈추면(cap 도달) 남은 당김량이 반대쪽으로 2배속 전달됨
+          const split1to1 = (uIn, capL, capR) => {
+            const tot = Math.min(capL + capR, 2 * uIn);
+            if (uIn <= capL && uIn <= capR) return [uIn, uIn];
+            if (capL < uIn) return [capL, Math.min(capR, tot - capL)];
+            return [Math.min(capL, tot - capR), capR];
+          };
+
+          const capA = (caps[1] + caps[2]) * 0.5;
+          const capB = (caps[3] + caps[4]) * 0.5;
+          const capC = (capA + capB) * 0.5;
+          const cap0 = caps[0];
+
+          const [u0, uC] = split1to1(uMain, cap0, capC);
+          const [uA, uB] = split1to1(uC, capA, capB);
+          const [u1, u2] = split1to1(uA, caps[1], caps[2]);
+          const [u3, u4] = split1to1(uB, caps[3], caps[4]);
+
+          const rawU = [u0, u1, u2, u3, u4];
+          const squeeze = (modeNow === 'asym' && dispMm > 10.2) ? (dispMm - 10.2) * 0.008 : 0;
+          for (let i = 0; i < 5; i++) {
+            fingerFlex[i] = Math.max(0, Math.min(1, rawU[i] + squeeze));
+            fingerLockedState[i] = fingerManualLock[i] || (caps[i] < 0.98 && rawU[i] >= caps[i] - 0.004 && dispMm > 0.4);
+          }
+        }
+
+        // 파형 히스토리 저장
+        history.push({ t: simTimeSec, st: state, d: dispMm, i: motorCurrA, f: sensedForceN });
+        if (history.length > MAX_HIST) history.shift();
+
+        // 상단 요약 바 및 스코프 수치 갱신
+        const encPulses = Math.round((dispMm / DRUM_CIRC_MM) * PULSES_PER_REV);
+        const sb = el('stateBadge');
+        if (!mcuAlive) {
+          sb.textContent = '전원 OFF (Pico 3.3V 차단)';
+          sb.className = 'mono font-bold px-2.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-700';
+        } else if (state === 0) {
+          sb.textContent = 'State 0 : 대기 (IDLE)';
+          sb.className = 'mono font-bold px-2.5 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700';
+        } else if (state === 100) {
+          sb.textContent = 'State 100 : 정회전 파지 중';
+          sb.className = 'mono font-bold px-2.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-600/50';
+        } else if (state === 300) {
+          sb.textContent = 'State 300 : 자기잠금 유지 (0.00A)';
+          sb.className = 'mono font-bold px-2.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-500/50';
+        } else if (state === -100) {
+          sb.textContent = 'State -100 : 역회전 영점 복귀';
+          sb.className = 'mono font-bold px-2.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-500/50';
+        } else {
+          sb.textContent = 'State -200 : 안전 잠금 (밴드 힘주면 복귀)';
+          sb.className = 'mono font-bold px-2.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-500/60';
+        }
+
+        el('topCurr').textContent = motorCurrA.toFixed(3) + ' A';
+        el('topForce').textContent = sensedForceN.toFixed(1) + ' N';
+        el('topDisp').textContent = `${dispMm.toFixed(1)} / ${MAX_DISP_MM.toFixed(1)} mm`;
+        el('topEnc').textContent = `${encPulses.toLocaleString()} pulse`;
+        el('topVolt').textContent = `3S ${batt3SV.toFixed(1)}V · 1S ${batt1SV.toFixed(2)}V`;
+        el('fsrGauge').textContent = `FSR: ${fsrPct.toFixed(0)}% (${(3.3 * fsrPct / 100).toFixed(2)}V)`;
+        el('scopeI').textContent = motorCurrA.toFixed(3) + 'A';
+        el('scopeF').textContent = sensedForceN.toFixed(1) + 'N';
+
+        // 우측 플로팅 작동 버튼 홀드 게이지 & 상태별 안내 동기화
+        const holdPct = bandPressed ? (fsrArmed ? Math.min(100, (fsrHoldMs / FSR_HOLD_MS) * 100) : 100) : 0;
+        el('bandHoldFill').style.height = `${holdPct}%`;
+        if (!mcuAlive) {
+          el('bandBtnIcon').textContent = '⚡';
+          el('bandBtnTxt1').textContent = '전원';
+          el('bandBtnTxt2').textContent = '꺼짐';
+          el('bandBtnSub').textContent = 'OFF';
+          bandBtn.className = 'pointer-events-auto relative overflow-hidden w-12 py-2.5 px-1 rounded-l-xl bg-slate-800 text-slate-400 border border-r-0 border-slate-600 transition touch-none flex flex-col items-center justify-center gap-0.5';
+        } else if (state === 0) {
+          el('bandBtnIcon').textContent = '💪';
+          el('bandBtnTxt1').textContent = '파지';
+          el('bandBtnTxt2').textContent = '작동';
+          el('bandBtnSub').textContent = '0.35s';
+          bandBtn.className = 'pointer-events-auto relative overflow-hidden w-12 py-2.5 px-1 rounded-l-xl bg-gradient-to-b from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white shadow-[0_0_20px_rgba(56,189,248,0.45)] border border-r-0 border-sky-300/60 active:scale-95 transition touch-none flex flex-col items-center justify-center gap-0.5';
+        } else if (state === 100) {
+          el('bandBtnIcon').textContent = '⚙️';
+          el('bandBtnTxt1').textContent = '파지';
+          el('bandBtnTxt2').textContent = '진행중';
+          el('bandBtnSub').textContent = `${dispMm.toFixed(0)}mm`;
+          bandBtn.className = 'pointer-events-auto relative overflow-hidden w-12 py-2.5 px-1 rounded-l-xl bg-gradient-to-b from-emerald-500 to-teal-600 text-white shadow-[0_0_20px_rgba(16,185,129,0.45)] border border-r-0 border-emerald-300/60 active:scale-95 transition touch-none flex flex-col items-center justify-center gap-0.5';
+        } else if (state === 300) {
+          el('bandBtnIcon').textContent = '↩️';
+          el('bandBtnTxt1').textContent = '놓기';
+          el('bandBtnTxt2').textContent = '복귀';
+          el('bandBtnSub').textContent = '0.35s';
+          bandBtn.className = 'pointer-events-auto relative overflow-hidden w-12 py-2.5 px-1 rounded-l-xl bg-gradient-to-b from-purple-500 to-indigo-600 hover:from-purple-400 hover:to-indigo-500 text-white shadow-[0_0_20px_rgba(168,85,247,0.45)] border border-r-0 border-purple-300/60 active:scale-95 transition touch-none flex flex-col items-center justify-center gap-0.5';
+        } else if (state === -100) {
+          el('bandBtnIcon').textContent = '↩️';
+          el('bandBtnTxt1').textContent = '영점';
+          el('bandBtnTxt2').textContent = '복귀중';
+          el('bandBtnSub').textContent = `${dispMm.toFixed(0)}mm`;
+          bandBtn.className = 'pointer-events-auto relative overflow-hidden w-12 py-2.5 px-1 rounded-l-xl bg-gradient-to-b from-amber-500 to-orange-600 text-white shadow-[0_0_20px_rgba(245,158,11,0.45)] border border-r-0 border-amber-300/60 active:scale-95 transition touch-none flex flex-col items-center justify-center gap-0.5';
+        } else {
+          el('bandBtnIcon').textContent = '🔓';
+          el('bandBtnTxt1').textContent = '잠금';
+          el('bandBtnTxt2').textContent = '해제';
+          el('bandBtnSub').textContent = '0.35s';
+          bandBtn.className = 'pointer-events-auto relative overflow-hidden w-12 py-2.5 px-1 rounded-l-xl bg-gradient-to-b from-rose-500 to-red-700 hover:from-rose-400 hover:to-red-600 text-white shadow-[0_0_20px_rgba(244,63,94,0.5)] border border-r-0 border-rose-300/60 active:scale-95 transition touch-none flex flex-col items-center justify-center gap-0.5';
+        }
+      }, DT_MS);
+
+      // === 6. 캔버스 공통 유틸리티 & 4종 뷰 렌더링 함수 ===
+      function prepLogicalCanvas(c, lw, lh) {
+        const ctx = c.getContext('2d');
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, c.width, c.height);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cw = (c.width / dpr) || lw;
+        const ch = (c.height / dpr) || lh;
+        const scale = Math.min(cw / lw, ch / lh);
+        const ox = (cw - lw * scale) / 2;
+        const oy = (ch - lh * scale) / 2;
+        ctx.setTransform(scale * dpr, 0, 0, scale * dpr, ox * dpr, oy * dpr);
+        return ctx;
+      }
+
+      function rRect(ctx, x, y, w, h, r) {
+        const rad = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + rad, y);
+        ctx.arcTo(x + w, y, x + w, y + h, rad);
+        ctx.arcTo(x + w, y + h, x, y + h, rad);
+        ctx.arcTo(x, y + h, x, y, rad);
+        ctx.arcTo(x, y, x + w, y, rad);
+        ctx.closePath();
+      }
+
+      // (A) 좌측 전장 회로도 (KiCad/Wokwi 직각 배선 · 8종 클릭 팝업 · 오픈드레인 엔코더 반영)
+      function drawCircuit() {
+        const ctx = prepLogicalCanvas(canvases.circuit.c, CIRCUIT_W, CIRCUIT_H);
+        const mcuOn = picoPowerOn && batt1SV >= LOW_1S_V;
+        const motActive = mcuOn && (state === 100 || state === -100);
+
+        // 배경 도트 그리드
+        ctx.fillStyle = '#131d33';
+        for (let gx = 16; gx < CIRCUIT_W - 10; gx += 20) {
+          for (let gy = 14; gy < CIRCUIT_H - 8; gy += 20) {
+            ctx.fillRect(gx, gy, 1.5, 1.5);
+          }
+        }
+
+        const wire = (pts, col, w = 2.0, anim = false) => {
+          ctx.save();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = w;
+          ctx.lineJoin = 'round';
+          if (anim) {
+            ctx.setLineDash([6, 5]);
+            ctx.lineDashOffset = state === -100 ? dashTick : -dashTick;
+          }
+          ctx.beginPath();
+          pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+          ctx.stroke();
+          ctx.restore();
+        };
+
+        const dot = (x, y, col = '#94a3b8') => {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(x, y, 3.0, 0, Math.PI * 2);
+          ctx.fill();
+        };
+
+        const box = (x, y, w, h, borderCol, title, sub) => {
+          ctx.fillStyle = '#0f172a';
+          ctx.strokeStyle = borderCol;
+          ctx.lineWidth = 1.6;
+          rRect(ctx, x, y, w, h, 7);
+          ctx.fill();
+          ctx.stroke();
+          if (title) {
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 9.5px JetBrains Mono';
+            ctx.fillText(title, x + 8, y + 15);
+          }
+          if (sub) {
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '8px Inter';
+            ctx.fillText(sub, x + 8, y + 27);
+          }
+        };
+
+        // 1) 상단 +3V3 공통 전원 레일 & 하단 COMMON GND 레일
+        const v3Col = mcuOn ? '#ef4444' : '#475569';
+        const gndCol = '#64748b';
+        wire([[52, 74], [786, 74]], v3Col, 2.3);
+        ctx.fillStyle = v3Col;
+        ctx.font = 'bold 8.5px JetBrains Mono';
+        ctx.fillText('+3V3 COMMON RAIL (Pico RT6150)', 58, 68);
+
+        wire([[12, 436], [732, 436]], gndCol, 2.3);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = 'bold 8.5px JetBrains Mono';
+        ctx.fillText('COMMON GND RAIL (1S LiPo · 3S BMS 공통 접지)', 28, 450);
+
+        // 2) BT2: 3.7V 1S LiPo ➔ Pico VSYS(Pin 39)
+        box(245, 12, 215, 46, mcuOn ? '#38bdf8' : '#475569',
+          `BT2: 1S LiPo (${batt1SV.toFixed(2)}V)`,
+          useSchottky ? 'D1(1N5819 쇼트키) 보호 장착됨' : '현행: VSYS(Pin39) 직결 (클릭 설정)');
+        wire([[408, 58], [408, 98]], mcuOn ? '#f43f5e' : '#475569', 2.2);
+        if (useSchottky) {
+          ctx.fillStyle = '#fbbf24';
+          ctx.fillRect(401, 78, 14, 8);
+          ctx.font = 'bold 7.5px JetBrains Mono';
+          ctx.fillText('D1', 418, 85);
+        }
+        wire([[260, 58], [260, 65], [294, 65], [294, 436]], gndCol, 1.6);
+        dot(294, 436, gndCol);
+
+        // 3) U1: Raspberry Pi Pico WH
+        box(308, 98, 146, 240, mcuOn ? '#10b981' : '#475569', '', '');
+        wire([[336, 98], [336, 74]], v3Col, 2.2);
+        dot(336, 74, v3Col);
+        wire([[380, 338], [380, 436]], gndCol, 1.8);
+        dot(380, 436, gndCol);
+
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '7.6px JetBrains Mono';
+        ctx.fillText('3V3(36)', 315, 111);
+        ctx.fillText('VSYS(39)', 392, 111);
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 9.5px JetBrains Mono';
+        ctx.fillText('U1: Pico WH', 346, 128);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '8px Inter';
+        ctx.fillText('RP2040 · 50Hz FSM · PIO', 332, 140);
+
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '7.6px JetBrains Mono';
+        ctx.fillText('GP26(ADC0)', 313, 158);
+        ctx.fillText('GP11(DT)', 313, 244);
+        ctx.fillText('GP12(SCK)', 313, 262);
+        ctx.fillText('GP16(SDA)', 313, 306);
+        ctx.fillText('GP17(SCL)', 313, 322);
+
+        ctx.fillText('GP2(PWMA)', 396, 186);
+        ctx.fillText('GP3(AIN2)', 396, 204);
+        ctx.fillText('GP4(AIN1)', 396, 222);
+        ctx.fillText('GP5(STBY)', 396, 240);
+        ctx.fillText('GP0(ENC_A↑)', 390, 282);
+        ctx.fillText('GP1(ENC_B↑)', 390, 300);
+
+        // 4) J3: FSR402 상완 압력센서 + R1(10kΩ) 분압 회로
+        box(24, 98, 132, 68, fsrPct >= FSR_TH ? '#38bdf8' : '#475569',
+          'J3: FSR402 밴드', `압력 ${fsrPct.toFixed(0)}% (클릭)`);
+        ctx.fillStyle = '#f87171';
+        ctx.font = '7.2px JetBrains Mono';
+        ctx.fillText('VCC', 44, 159);
+        ctx.fillStyle = '#7dd3fc';
+        ctx.fillText('OUT➔', 124, 159);
+        wire([[52, 98], [52, 74]], v3Col, 1.9);
+        dot(52, 74, v3Col);
+        wire([[156, 154], [308, 154]], fsrPct >= FSR_TH ? '#38bdf8' : '#64748b', 2.0, fsrPct >= FSR_TH);
+        dot(186, 154, '#38bdf8');
+        wire([[186, 154], [186, 166]], '#94a3b8', 1.6);
+        ctx.fillStyle = '#1e293b';
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.3;
+        rRect(ctx, 179, 166, 14, 24, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '7.5px JetBrains Mono';
+        ctx.fillText('R1 10k', 196, 181);
+        wire([[186, 190], [186, 200], [12, 200], [12, 436]], gndCol, 1.5);
+        dot(12, 436, gndCol);
+
+        // 5) J2: 5kg 로드셀 ↔ J6: HX711 (4선 브리지 + C1 100nF + RATE=HIGH 80SPS)
+        box(24, 212, 95, 92, '#38bdf8', 'J2: 5kg 로드셀', `장력 ${sensedForceN.toFixed(1)}N`);
+        box(152, 212, 98, 92, '#0ea5e9', 'J6: HX711', hx80Sps ? '80SPS · C1 100nF' : '10SPS · C1 100nF');
+        const lcColors = [
+          { y: 246, c: '#ef4444', l: 'E+' },
+          { y: 260, c: '#94a3b8', l: 'E-' },
+          { y: 274, c: '#22c55e', l: 'A+' },
+          { y: 288, c: '#38bdf8', l: 'A-' }
+        ];
+        lcColors.forEach(b => {
+          wire([[119, b.y], [152, b.y]], b.c, 1.8);
+          ctx.fillStyle = b.c;
+          ctx.font = '7px JetBrains Mono';
+          ctx.fillText(b.l, 129, b.y - 2);
+        });
+        wire([[200, 212], [200, 74]], v3Col, 1.6);
+        dot(200, 74, v3Col);
+        wire([[218, 304], [218, 326], [294, 326]], gndCol, 1.5);
+        dot(294, 326, gndCol);
+        wire([[250, 240], [308, 240]], '#38bdf8', 1.8, sensedForceN > 0.5);
+        wire([[250, 258], [308, 258]], '#818cf8', 1.8);
+
+        // 6) BT1: 18650 3S 배터리 ➔ U2: INA219 ➔ TB6612 VM(12V)
+        box(24, 344, 134, 72, batt3SV >= LOW_3S_V ? '#f59e0b' : '#f43f5e',
+          `BT1: 3S (${batt3SV.toFixed(1)}V)`, '18650×3 + 3S BMS');
+        wire([[77, 416], [77, 436]], gndCol, 2.0);
+        dot(77, 436, gndCol);
+
+        box(182, 344, 102, 72, '#fbbf24', 'U2: INA219', `계측 ${motorCurrA.toFixed(3)}A`);
+        wire([[158, 376], [182, 376]], '#f59e0b', 2.6, motActive);
+        wire([[204, 344], [204, 334], [276, 334], [276, 74]], v3Col, 1.5);
+        dot(276, 74, v3Col);
+        wire([[228, 416], [228, 436]], gndCol, 1.6);
+        dot(228, 436, gndCol);
+        wire([[254, 344], [254, 302], [308, 302]], '#fbbf24', 1.6);
+        wire([[268, 344], [268, 318], [308, 318]], '#f59e0b', 1.6);
+        wire([[284, 382], [526, 382], [526, 315]], '#f59e0b', 2.6, motActive);
+
+        // 7) U3: TB6612FNG 모터 드라이버
+        box(490, 165, 104, 150, '#a855f7', 'U3: TB6612FNG', state === 300 ? '단락제동 (0.00A)' : '4.5~13.5V · 1.2A');
+        wire([[542, 165], [542, 74]], v3Col, 1.7);
+        dot(542, 74, v3Col);
+        wire([[562, 315], [562, 436]], gndCol, 1.8);
+        dot(562, 436, gndCol);
+
+        wire([[454, 182], [490, 182]], motActive ? '#34d399' : '#64748b', 1.7, motActive);
+        wire([[454, 200], [490, 200]], state === -100 ? '#fbbf24' : '#64748b', 1.7);
+        wire([[454, 218], [490, 218]], state === 100 ? '#34d399' : '#64748b', 1.7);
+        wire([[454, 236], [490, 236]], mcuOn ? '#38bdf8' : '#475569', 1.7);
+
+        // 8) J1: WL-1218GFN20B 12V 1:600 웜기어 모터 + 7PPR 오픈드레인 엔코더
+        box(618, 165, 158, 150, motActive ? '#10b981' : '#6366f1',
+          'J1: WL-1218GFN20B', '12V 54rpm 1:600 · 7PPR');
+        wire([[594, 204], [618, 204]], motActive ? '#f43f5e' : '#94a3b8', 2.4, motActive);
+        wire([[594, 226], [618, 226]], motActive ? '#38bdf8' : '#94a3b8', 2.4, motActive);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '7.5px JetBrains Mono';
+        ctx.fillText('M+', 624, 207);
+        ctx.fillText('M-', 624, 229);
+        ctx.fillText('ENC_A(OD)', 624, 276);
+        ctx.fillText('ENC_B(OD)', 624, 294);
+        ctx.fillStyle = '#fca5a5';
+        ctx.fillText('ENC+3V3', 725, 255);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText('ENC_GND', 706, 308);
+
+        wire([[776, 252], [786, 252], [786, 74]], v3Col, 1.7);
+        dot(786, 74, v3Col);
+        wire([[732, 315], [732, 436]], gndCol, 1.7);
+        dot(732, 436, gndCol);
+
+        wire([[618, 273], [604, 273], [604, 344], [472, 344], [472, 278], [454, 278]], '#c084fc', 1.6, motActive);
+        wire([[618, 291], [610, 291], [610, 356], [464, 356], [464, 296], [454, 296]], '#a855f7', 1.6, motActive);
+      }
+
+      // (B) 안 1: 측면 단면 뷰 (실시간 표면 접촉·감싸쥐기 기구학 솔버 + 손바닥 포켓 안착 + 압력 벡터)
+      function drawSideView() {
+        const ctx = prepLogicalCanvas(canvases.side.c, 360, 250);
+        const mode = objSelect.value;
+        const effS = !pinInserted
+          ? 0
+          : (fingerManualLock[1] && fingerLockMm[1] !== null ? Math.min(dispMm, fingerLockMm[1]) : dispMm);
+        const effSThumb = !pinInserted
+          ? 0
+          : (fingerManualLock[0] && fingerLockMm[0] !== null ? Math.min(dispMm, fingerLockMm[0]) : dispMm);
+
+        // 1) 3D프린트 전완 하우징 & 손목 바요넷 분리선
+        ctx.fillStyle = '#111c30';
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 1.5;
+        rRect(ctx, 10, 88, 114, 72, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.moveTo(127, 78);
+        ctx.lineTo(127, 170);
+        ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = '#7dd3fc';
+        ctx.font = '8px JetBrains Mono';
+        ctx.fillText('바요넷 분리선', 100, 74);
+
+        // WL-1218GFN20B 모터 & 회전 스포크가 있는 Ø8 드럼
+        ctx.fillStyle = '#1e293b';
+        ctx.strokeStyle = '#6366f1';
+        rRect(ctx, 16, 113, 40, 22, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#a5b4fc';
+        ctx.font = 'bold 7px JetBrains Mono';
+        ctx.fillText('1218-N20', 18, 127);
+
+        const drumX = 66, drumY = 124;
+        const drumAng = (dispMm / DRUM_CIRC_MM) * Math.PI * 2;
+        ctx.fillStyle = '#312e81';
+        ctx.strokeStyle = '#a78bfa';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(drumX, drumY, 9.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#c4b5fd';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(drumX - Math.cos(drumAng) * 6, drumY - Math.sin(drumAng) * 6);
+        ctx.lineTo(drumX + Math.cos(drumAng) * 6, drumY + Math.sin(drumAng) * 6);
+        ctx.stroke();
+
+        // 25mm 슬라이더 캐리지 & Ø3 비상 해제 핀
+        const slideX = 108 - (dispMm / MAX_DISP_MM) * 30;
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(77, 124);
+        ctx.lineTo(120, 124);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.moveTo(drumX, drumY - 7);
+        ctx.lineTo(slideX, 124);
+        if (pinInserted) ctx.lineTo(172, 118);
+        ctx.stroke();
+
+        const pinY = pinInserted ? 122 : 100;
+        ctx.fillStyle = pinInserted ? '#10b981' : '#f43f5e';
+        ctx.beginPath();
+        ctx.arc(slideX, pinY, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '8px Inter';
+        ctx.fillText(pinInserted ? 'Ø3 해제핀(클릭)' : '핀 분리됨!(클릭)', slideX - 24, pinY - 8);
+
+        // 2) 오목한 파지 포켓(C-Pocket)을 가진 손바닥 & 실리콘 패드
+        ctx.fillStyle = '#17253d';
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(130, 88);
+        ctx.lineTo(176, 72);
+        ctx.quadraticCurveTo(190, 70, 190, 80);
+        ctx.quadraticCurveTo(179, 124, 185, 162);
+        ctx.quadraticCurveTo(186, 170, 172, 169);
+        ctx.lineTo(130, 160);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(188, 92);
+        ctx.quadraticCurveTo(181, 124, 186, 154);
+        ctx.stroke();
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(142, 115, 17, 6);
+
+        // 3) 파지 대상 물체 위치 및 SDF
+        const pullRaw = (mode === 'cup' || mode === 'paper' || mode === 'asym') ? Math.max(0, Math.min(1, (effS - 5.2) / 6.2)) : 0;
+        const pull = pullRaw * pullRaw * (3 - 2 * pullRaw);
+        const squishGain = mode === 'paper' ? 0.52 : 0.17;
+        const padSquish = (pinInserted && mode !== 'empty' && mode !== 'jam')
+          ? Math.min(mode === 'paper' ? 6.5 : 2.8, sensedForceN * squishGain)
+          : 0;
+
+        let objX = 224, objY = 127, objRot = 0;
+        if (mode === 'cup' || mode === 'paper') {
+          objX = 225 - pull * 15;
+          objY = 128 - pull * 4;
+        } else if (mode === 'asym') {
+          objX = 227 - pull * 15;
+          objY = 129 - pull * 4;
+          objRot = -0.34 + pull * 0.18;
+        } else if (mode === 'jam') {
+          objX = 220;
+          objY = 124;
+          objRot = 0;
+        }
+
+        const objSDF = (px, py) => {
+          if (mode === 'empty') return 999;
+          const dx = px - objX, dy = py - objY;
+          const c = Math.cos(-objRot), s = Math.sin(-objRot);
+          const lx = dx * c - dy * s, ly = dx * s + dy * c;
+          if (mode === 'cup' || mode === 'paper') {
+            return Math.hypot(lx, ly) - (23.0 - padSquish * 0.65);
+          }
+          if (mode === 'asym') {
+            const bx = 18.0 - padSquish * 0.55, by = 13.5 - padSquish * 0.4, cr = 5.5;
+            const qx = Math.abs(lx) - bx, qy = Math.abs(ly) - by;
+            return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - cr;
+          }
+          const qx = Math.abs(lx) - 27.5, qy = Math.abs(ly) - 29.0;
+          return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0);
+        };
+
+        // 4) 상단 3마디 오리가미 손가락 포위 솔버
+        const fSegs = [
+          { L: 50, H: 14.0, rOff: 10.0, rMm: 6.5, w: 1.00, maxA: mode === 'empty' ? 1.02 : 1.39 },
+          { L: 36, H: 11.5, rOff: 7.6,  rMm: 4.5, w: 0.36, maxA: mode === 'empty' ? 1.22 : 1.57 },
+          { L: 28, H: 9.0,  rOff: 5.2,  rMm: 2.5, w: 0.14, maxA: mode === 'empty' ? 1.28 : 1.57 }
+        ];
+        const fAngles = [-0.18, 0.02, 0.02];
+
+        const checkFingerPenetration = (angArr, fromIdx) => {
+          let x = 190, y = 74, ca = 0;
+          for (let k = 0; k < 3; k++) {
+            ca += angArr[k];
+            const ux = Math.cos(ca), uy = Math.sin(ca);
+            const nx = -Math.sin(ca), ny = Math.cos(ca);
+            if (k >= fromIdx) {
+              const H = fSegs[k].H, L = fSegs[k].L;
+              for (const t of [0.24, 0.46, 0.68, 0.88]) {
+                const px = x + ux * (L * t) + nx * H;
+                const py = y + uy * (L * t) + ny * H;
+                if (mode !== 'empty' && objSDF(px, py) < 0) return true;
+                if (px < 187 && py > 90 && py < 158) return true;
+              }
+              if (k === 2) {
+                const txp = x + ux * (L + 3) + nx * (H * 0.55);
+                const typ = y + uy * (L + 3) + ny * (H * 0.55);
+                if (mode !== 'empty' && objSDF(txp, typ) < 0) return true;
+                if (txp < 188 && typ > 90 && typ < 158) return true;
+              }
+            }
+            x += ux * fSegs[k].L;
+            y += uy * fSegs[k].L;
+          }
+          return false;
+        };
+
+        const SUB_STEPS = 48;
+        const dsFinger = effS / SUB_STEPS;
+        for (let st = 0; st < SUB_STEPS && dsFinger > 0; st++) {
+          const free = [false, false, false];
+          let denom = 0;
+          for (let j = 0; j < 3; j++) {
+            if (fAngles[j] < fSegs[j].maxA) {
+              const testA = fAngles.slice();
+              testA[j] += 0.008;
+              if (!checkFingerPenetration(testA, j)) {
+                free[j] = true;
+                denom += fSegs[j].rMm * fSegs[j].w;
+              }
+            }
+          }
+          if (denom <= 1e-6) break;
+          for (let j = 0; j < 3; j++) {
+            if (!free[j]) continue;
+            const rawStep = (dsFinger * fSegs[j].w) / denom;
+            for (const scale of [1.0, 0.45, 0.15]) {
+              const nextVal = Math.min(fSegs[j].maxA, fAngles[j] + rawStep * scale);
+              const testA = fAngles.slice();
+              testA[j] = nextVal;
+              if (!checkFingerPenetration(testA, j)) {
+                fAngles[j] = nextVal;
+                break;
+              }
+            }
+          }
+        }
+
+        // 5) 하단 2마디 대향 엄지 포위 솔버
+        const tSegs = [
+          { L: 40, H: 12.0, rMm: 6.5, w: 1.00, minA: mode === 'empty' ? -0.74 : -1.36 },
+          { L: 29, H: 9.5,  rMm: 3.5, w: 0.42, minA: mode === 'empty' ? -0.96 : -1.52 }
+        ];
+        const tAngles = [0.20, -0.04];
+
+        const checkThumbPenetration = (angArr, fromIdx) => {
+          let x = 184, y = 166, ca = 0;
+          for (let k = 0; k < 2; k++) {
+            ca += angArr[k];
+            const ux = Math.cos(ca), uy = Math.sin(ca);
+            const nx = Math.sin(ca), ny = -Math.cos(ca);
+            if (k >= fromIdx && mode !== 'empty') {
+              const H = tSegs[k].H, L = tSegs[k].L;
+              for (const t of [0.28, 0.54, 0.82]) {
+                if (objSDF(x + ux * (L * t) + nx * H, y + uy * (L * t) + ny * H) < 0) return true;
+              }
+              if (k === 1 && objSDF(x + ux * (L + 3) + nx * (H * 0.55), y + uy * (L + 3) + ny * (H * 0.55)) < 0) {
+                return true;
+              }
+            }
+            x += ux * tSegs[k].L;
+            y += uy * tSegs[k].L;
+          }
+          return false;
+        };
+
+        const dsThumb = (effSThumb * 0.82) / SUB_STEPS;
+        for (let st = 0; st < SUB_STEPS && dsThumb > 0; st++) {
+          const free = [false, false];
+          let denom = 0;
+          for (let j = 0; j < 2; j++) {
+            if (tAngles[j] > tSegs[j].minA) {
+              const testA = tAngles.slice();
+              testA[j] -= 0.008;
+              if (!checkThumbPenetration(testA, j)) {
+                free[j] = true;
+                denom += tSegs[j].rMm * tSegs[j].w;
+              }
+            }
+          }
+          if (denom <= 1e-6) break;
+          for (let j = 0; j < 2; j++) {
+            if (!free[j]) continue;
+            const rawStep = (dsThumb * tSegs[j].w) / denom;
+            for (const scale of [1.0, 0.45, 0.15]) {
+              const nextVal = Math.max(tSegs[j].minA, tAngles[j] - rawStep * scale);
+              const testA = tAngles.slice();
+              testA[j] = nextVal;
+              if (!checkThumbPenetration(testA, j)) {
+                tAngles[j] = nextVal;
+                break;
+              }
+            }
+          }
+        }
+
+        // 6) 대상 물체 렌더링
+        if (mode !== 'empty') {
+          if (pull > 0.05 && (mode === 'cup' || mode === 'paper' || mode === 'asym')) {
+            ctx.save();
+            ctx.setLineDash([3, 3]);
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+            ctx.beginPath();
+            ctx.arc(225, 128, 23, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+          ctx.save();
+          ctx.translate(objX, objY);
+          ctx.rotate(objRot);
+          if (mode === 'cup' || mode === 'paper') {
+            const rx = 23.0 - padSquish * 0.55;
+            const ry = 23.0 + padSquish * 0.35;
+            const isPaper = mode === 'paper';
+            ctx.fillStyle = isPaper
+              ? (state === 300 ? 'rgba(52, 211, 153, 0.28)' : 'rgba(52, 211, 153, 0.18)')
+              : (state === 300 ? 'rgba(56, 189, 248, 0.30)' : 'rgba(56, 189, 248, 0.20)');
+            ctx.strokeStyle = isPaper ? '#34d399' : (state === 300 ? '#7dd3fc' : '#38bdf8');
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.strokeStyle = 'rgba(186, 230, 253, 0.35)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, rx * 0.72, ry * 0.72, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = isPaper ? '#d1fae5' : '#e0f2fe';
+            ctx.font = 'bold 8.5px Inter';
+            ctx.fillText(isPaper ? '종이컵' : '텀블러', -13, 3);
+          } else if (mode === 'asym') {
+            const w = (18.0 - padSquish * 0.5) * 2 + 11;
+            const h = (13.5 + padSquish * 0.25) * 2 + 11;
+            ctx.fillStyle = state === 300 ? 'rgba(251, 191, 36, 0.30)' : 'rgba(251, 191, 36, 0.20)';
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 2;
+            rRect(ctx, -w / 2, -h / 2, w, h, 7);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#fef3c7';
+            ctx.font = 'bold 8.5px Inter';
+            ctx.fillText('경사물체', -17, 3);
+          } else if (mode === 'jam') {
+            ctx.fillStyle = 'rgba(244, 63, 94, 0.28)';
+            ctx.strokeStyle = '#f43f5e';
+            ctx.lineWidth = 2;
+            rRect(ctx, -27.5, -29, 55, 58, 4);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#ffe4e6';
+            ctx.font = 'bold 8.5px Inter';
+            ctx.fillText('강체구속', -17, 3);
+          }
+          ctx.restore();
+        }
+
+        const contactPts = [];
+        if (mode !== 'empty') {
+          for (const py of [104, 117, 130, 143]) {
+            const px = py < 124 ? 185 : 184;
+            if (objSDF(px, py) < 2.6) contactPts.push([px, py]);
+          }
+        }
+
+        // 7) 상단 사다리꼴 중공 상자 오리가미 3마디 렌더링
+        let jx = 190, jy = 74, cumA = 0;
+        const dorsalPts = [[jx, jy]];
+        const wirePts = [[172, 92]];
+
+        fSegs.forEach((sg, idx) => {
+          cumA += fAngles[idx];
+          const ux = Math.cos(cumA), uy = Math.sin(cumA);
+          const nx = -Math.sin(cumA), ny = Math.cos(cumA);
+          const x2 = jx + ux * sg.L, y2 = jy + uy * sg.L;
+          const bevel = sg.H * 0.46;
+
+          const p0 = [jx, jy];
+          const p1 = [x2, y2];
+          const p2 = [x2 - ux * bevel + nx * sg.H, y2 - uy * bevel + ny * sg.H];
+          const p3 = [jx + ux * bevel + nx * sg.H, jy + uy * bevel + ny * sg.H];
+
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.24)';
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(p0[0], p0[1]);
+          ctx.lineTo(p1[0], p1[1]);
+          ctx.lineTo(p2[0], p2[1]);
+          ctx.lineTo(p3[0], p3[1]);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 3.0;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(p3[0] + ux * 1.5, p3[1] + uy * 1.5);
+          ctx.lineTo(p2[0] - ux * 1.5, p2[1] - uy * 1.5);
+          ctx.stroke();
+
+          if (mode !== 'empty') {
+            for (const t of [0.35, 0.68]) {
+              const cx = jx + ux * (sg.L * t) + nx * sg.H;
+              const cy = jy + uy * (sg.L * t) + ny * sg.H;
+              if (objSDF(cx, cy) < 2.5) contactPts.push([cx, cy]);
+            }
+          }
+
+          wirePts.push([jx + ux * (bevel + 2) + nx * sg.rOff, jy + uy * (bevel + 2) + ny * sg.rOff]);
+          wirePts.push([x2 - ux * (bevel + 2) + nx * sg.rOff, y2 - uy * (bevel + 2) + ny * sg.rOff]);
+
+          if (idx === 2) {
+            const tipX = x2 + ux * 2.5 + nx * (sg.H * 0.52);
+            const tipY = y2 + uy * 2.5 + ny * (sg.H * 0.52);
+            ctx.fillStyle = '#eab308';
+            ctx.beginPath();
+            ctx.arc(tipX, tipY, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+            if (mode !== 'empty' && objSDF(tipX + nx * 3, tipY + ny * 3) < 2.8) {
+              contactPts.push([tipX + nx * 2.5, tipY + ny * 2.5]);
+            }
+          }
+
+          dorsalPts.push([x2, y2]);
+          jx = x2;
+          jy = y2;
+        });
+
+        ctx.save();
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([3, 2]);
+        ctx.beginPath();
+        wirePts.forEach(([wx, wy], i) => (i ? ctx.lineTo(wx, wy) : ctx.moveTo(wx, wy)));
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.strokeStyle = '#3b82f6';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        dorsalPts.forEach(([dx, dy], i) => (i ? ctx.lineTo(dx, dy) : ctx.moveTo(dx, dy)));
+        ctx.stroke();
+
+        // 8) 하단 대향 엄지 2마디 렌더링
+        let tx = 184, ty = 166, tCum = 0;
+        const thumbDorsal = [[tx, ty]];
+        const thumbWire = [[172, 152]];
+
+        tSegs.forEach((sg, idx) => {
+          tCum += tAngles[idx];
+          const ux = Math.cos(tCum), uy = Math.sin(tCum);
+          const nx = Math.sin(tCum), ny = -Math.cos(tCum);
+          const nx2 = tx + ux * sg.L, ny2 = ty + uy * sg.L;
+          const bv = sg.H * 0.44;
+
+          const p3 = [tx + ux * bv + nx * sg.H, ty + uy * bv + ny * sg.H];
+          const p2 = [nx2 - ux * bv + nx * sg.H, ny2 - uy * bv + ny * sg.H];
+
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(nx2, ny2);
+          ctx.lineTo(p2[0], p2[1]);
+          ctx.lineTo(p3[0], p3[1]);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 2.8;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(p3[0] + ux * 1.5, p3[1] + uy * 1.5);
+          ctx.lineTo(p2[0] - ux * 1.5, p2[1] - uy * 1.5);
+          ctx.stroke();
+
+          thumbWire.push([tx + ux * (bv + 2) + nx * (sg.H * 0.65), ty + uy * (bv + 2) + ny * (sg.H * 0.65)]);
+          thumbWire.push([nx2 - ux * (bv + 2) + nx * (sg.H * 0.65), ny2 - uy * (bv + 2) + ny * (sg.H * 0.65)]);
+
+          if (mode !== 'empty') {
+            const cx = tx + ux * (sg.L * 0.55) + nx * sg.H;
+            const cy = ty + uy * (sg.L * 0.55) + ny * sg.H;
+            if (objSDF(cx, cy) < 2.6) contactPts.push([cx, cy]);
+          }
+
+          if (idx === 1) {
+            const tipX = nx2 + ux * 2 + nx * (sg.H * 0.5);
+            const tipY = ny2 + uy * 2 + ny * (sg.H * 0.5);
+            ctx.fillStyle = '#eab308';
+            ctx.beginPath();
+            ctx.arc(tipX, tipY, 5.0, 0, Math.PI * 2);
+            ctx.fill();
+            if (mode !== 'empty' && objSDF(tipX + nx * 3, tipY + ny * 3) < 2.8) {
+              contactPts.push([tipX + nx * 2, tipY + ny * 2]);
+            }
+          }
+
+          thumbDorsal.push([nx2, ny2]);
+          tx = nx2;
+          ty = ny2;
+        });
+
+        ctx.save();
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([3, 2]);
+        ctx.beginPath();
+        thumbWire.forEach(([wx, wy], i) => (i ? ctx.lineTo(wx, wy) : ctx.moveTo(wx, wy)));
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.strokeStyle = '#3b82f6';
+        ctx.lineWidth = 2.3;
+        ctx.beginPath();
+        thumbDorsal.forEach(([dx, dy], i) => (i ? ctx.lineTo(dx, dy) : ctx.moveTo(dx, dy)));
+        ctx.stroke();
+
+        // 9) 접촉 압력점 발광 & 수직 파지력(Fn) 화살표
+        contactPts.forEach(([cx, cy]) => {
+          const vx = objX - cx, vy = objY - cy;
+          const len = Math.hypot(vx, vy) || 1;
+          const ux = vx / len, uy = vy / len;
+          const fScale = Math.min(11, 4 + sensedForceN * 0.45);
+          const col = mode === 'jam' ? '#fb7185' : (state === 300 ? '#34d399' : '#fbbf24');
+
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 3.0, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (sensedForceN >= 0.9) {
+            const ex = cx + ux * fScale, ey = cy + uy * fScale;
+            ctx.strokeStyle = col;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(ex, ey);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(ex, ey);
+            ctx.lineTo(ex - ux * 3.5 - uy * 2.2, ey - uy * 3.5 + ux * 2.2);
+            ctx.lineTo(ex - ux * 3.5 + uy * 2.2, ey - uy * 3.5 - ux * 2.2);
+            ctx.closePath();
+            ctx.fillStyle = col;
+            ctx.fill();
+          }
+        });
+
+        if (state === 300 && contactPts.length >= 2) {
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.20)';
+          ctx.strokeStyle = '#10b981';
+          ctx.lineWidth = 1.2;
+          rRect(ctx, 206, 20, 142, 22, 6);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#6ee7b7';
+          ctx.font = 'bold 8.5px JetBrains Mono';
+          ctx.fillText(`🔒 포위 파지 잠금 (${sensedForceN.toFixed(1)}N)`, 213, 34);
+        }
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '8.5px JetBrains Mono';
+        ctx.fillText('근위→중간→끝마디 표면 추종 포위 · 접촉점 수직파지력(Fn) 표시', 12, 240);
+      }
+
+      // (C) 안 2: 평면 3단 시소 레버 차동 뷰 (기울기 2x 강조 · 기준 점선 · ∠각도 · 변위 보존 연동)
+      function drawTopView() {
+        const ctx = prepLogicalCanvas(canvases.top.c, 330, 250);
+        const mode = objSelect.value;
+
+        // 손바닥 하우징 외곽
+        ctx.fillStyle = '#0f192d';
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 1.5;
+        rRect(ctx, 102, 78, 186, 152, 14);
+        ctx.fill();
+        ctx.stroke();
+
+        // 상단 파지 물체 표현 (경사 물체는 사다리꼴 웨지로 순차 접촉 시각화)
+        const sqTop = Math.min(mode === 'paper' ? 6.5 : 3.0, sensedForceN * (mode === 'paper' ? 0.38 : 0.12));
+        if (mode === 'cup' || mode === 'paper') {
+          ctx.fillStyle = mode === 'paper' ? 'rgba(52,211,153,0.18)' : 'rgba(56,189,248,0.16)';
+          ctx.strokeStyle = mode === 'paper' ? '#34d399' : '#38bdf8';
+          ctx.lineWidth = 1.6;
+          rRect(ctx, 126, 52 + sqTop * 0.45, 150, 22 - sqTop * 0.7, 10);
+          ctx.fill();
+          ctx.stroke();
+        } else if (mode === 'asym') {
+          ctx.fillStyle = 'rgba(251,191,36,0.18)';
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(116, 42);
+          ctx.lineTo(278, 60);
+          ctx.lineTo(278, 72);
+          ctx.lineTo(116, 68);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (mode === 'jam') {
+          ctx.fillStyle = 'rgba(244,63,94,0.20)';
+          ctx.strokeStyle = '#f43f5e';
+          ctx.lineWidth = 1.6;
+          rRect(ctx, 128, 48, 148, 25, 4);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // 5손가락 관절 렌더링 (선접촉 STOP/LOCK 하이라이트)
+        for (let i = 0; i < 5; i++) {
+          const p = getTopFingerPose(i);
+          const locked = fingerLockedState[i];
+
+          ctx.strokeStyle = locked ? '#f59e0b' : '#94a3b8';
+          ctx.lineWidth = 11;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(p.bx, p.by);
+          ctx.lineTo(p.mx, p.my);
+          ctx.lineTo(p.tx, p.ty);
+          ctx.stroke();
+
+          ctx.fillStyle = '#1e293b';
+          ctx.beginPath();
+          ctx.arc(p.mx, p.my, 3.0, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = locked ? '#fbbf24' : '#eab308';
+          ctx.beginPath();
+          ctx.arc(p.tx, p.ty, 5.8, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = 'bold 8px Inter';
+          const lblX = i === 0 ? p.tx - 16 : p.tx - 8;
+          const lblY = i === 0 ? p.ty - 8 : Math.max(10, p.ty - 8);
+          ctx.fillText(FINGER_NAMES[i], lblX, lblY);
+
+          if (locked) {
+            ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 1;
+            const bx = i === 0 ? p.tx - 24 : p.tx - 13;
+            const by = i === 0 ? p.ty + 6 : p.ty + 6;
+            rRect(ctx, bx, by, 26, 11, 3);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#fde68a';
+            ctx.font = 'bold 7px JetBrains Mono';
+            ctx.fillText(fingerManualLock[i] ? 'LOCK' : 'STOP', bx + 3, by + 8);
+          }
+        }
+
+        // 3단 이진 시소 레버(A·B·C·D) 좌표 및 과장 기울기 계산
+        const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+        const stroke = seesawExag ? 22 : 13;
+        const tiltGain = seesawExag ? 2.15 : 1.0;
+
+        const u0 = fingerFlex[0], u1 = fingerFlex[1], u2 = fingerFlex[2], u3 = fingerFlex[3], u4 = fingerFlex[4];
+        const uA = (u1 + u2) * 0.5;
+        const uB = (u3 + u4) * 0.5;
+        const uC = (uA + uB) * 0.5;
+        const uD = (u0 + uC) * 0.5;
+
+        const myA = 96 + uA * stroke;
+        const dyA = clamp((u2 - u1) * stroke * 0.55 * tiltGain, -15, 15);
+        const yA_L = myA - dyA, yA_R = myA + dyA;
+
+        const myB = 96 + uB * stroke;
+        const dyB = clamp((u4 - u3) * stroke * 0.55 * tiltGain, -15, 15);
+        const yB_L = myB - dyB, yB_R = myB + dyB;
+
+        const myC = 140 + uC * stroke;
+        const dyC = clamp((uB - uA) * stroke * 0.72 * tiltGain, -19, 19);
+        const yC_L = myC - dyC, yC_R = myC + dyC;
+
+        const myD = 186 + uD * stroke;
+        const dyD = clamp((uC - u0) * stroke * 0.72 * tiltGain, -19, 19);
+        const yD_L = myD - dyD, yD_R = myD + dyD;
+
+        const pullingNow = pinInserted && (state === 100 || state === -100);
+        const tWire = (x1, y1, x2, y2, isLocked) => {
+          ctx.save();
+          if (isLocked) {
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 2.0;
+          } else {
+            ctx.strokeStyle = '#c084fc';
+            ctx.lineWidth = 1.9;
+            if (pullingNow) {
+              ctx.setLineDash([4, 3]);
+              ctx.lineDashOffset = state === -100 ? dashTick : -dashTick;
+            }
+          }
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+          ctx.restore();
+        };
+
+        // 와이어 트리 배선 (정지 가지: 주황 실선 / 당김 가지: 보라 흐름선)
+        const lockA = fingerLockedState[1] && fingerLockedState[2];
+        const lockB = fingerLockedState[3] && fingerLockedState[4];
+        const lockC = lockA && lockB;
+
+        tWire(140, 78, 140, yA_L, fingerLockedState[1]);
+        tWire(182, 78, 182, yA_R, fingerLockedState[2]);
+        tWire(225, 78, 225, yB_L, fingerLockedState[3]);
+        tWire(265, 78, 265, yB_R, fingerLockedState[4]);
+
+        tWire(161, myA, 161, yC_L, lockA);
+        tWire(245, myB, 245, yC_R, lockB);
+
+        tWire(102, 124, 124, 142, fingerLockedState[0]);
+        tWire(124, 142, 124, yD_L, fingerLockedState[0]);
+        tWire(203, myC, 203, yD_R, lockC);
+        tWire(163.5, myD, 163.5, 232, false);
+
+        // 시소 레버 바 + 수평 기준선 + 노란 기울기 웨지 + ∠각도 배지
+        const drawSeesawBar = (x1, y1, x2, y2, lbl) => {
+          const mx = (x1 + x2) * 0.5;
+          const my = (y1 + y2) * 0.5;
+          const deg = Math.round((Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI);
+          const tilted = Math.abs(deg) >= 2;
+
+          if (tilted) {
+            ctx.save();
+            ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
+            ctx.beginPath();
+            ctx.moveTo(mx, my);
+            ctx.lineTo(x1, my);
+            ctx.lineTo(x1, y1);
+            ctx.closePath();
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(mx, my);
+            ctx.lineTo(x2, my);
+            ctx.lineTo(x2, y2);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.setLineDash([2, 2]);
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x1 - 3, my);
+            ctx.lineTo(x2 + 3, my);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          ctx.strokeStyle = tilted ? '#fde68a' : '#e2e8f0';
+          ctx.lineWidth = 5.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+
+          ctx.fillStyle = '#0f172a';
+          ctx.strokeStyle = tilted ? '#fbbf24' : '#38bdf8';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(mx, my, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = tilted ? '#fef08a' : '#7dd3fc';
+          ctx.font = 'bold 8px JetBrains Mono';
+          const txt = tilted ? `${lbl} ∠${Math.abs(deg)}°` : lbl;
+          ctx.fillText(txt, mx - (tilted ? 18 : 14), my - 7);
+        };
+
+        drawSeesawBar(140, yA_L, 182, yA_R, 'A(T/8)');
+        drawSeesawBar(225, yB_L, 265, yB_R, 'B(T/8)');
+        drawSeesawBar(161, yC_L, 245, yC_R, 'C(T/4)');
+        drawSeesawBar(124, yD_L, 203, yD_R, 'D(1:1)');
+
+        ctx.fillStyle = '#c084fc';
+        ctx.font = 'bold 8.5px JetBrains Mono';
+        ctx.fillText(`총 T=${sensedForceN.toFixed(1)}N (엄지 ${(sensedForceN * 0.5).toFixed(1)}N · 4지 각 ${(sensedForceN / 8).toFixed(1)}N)`, 22, 244);
+      }
+
+      // (D) 실시간 오실로스코프 (전류 0~0.85A / 장력 0~28N)
+      function drawScope() {
+        const c = canvases.scope.c;
+        const ctx = c.getContext('2d');
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, c.width, c.height);
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const W = (c.width / dpr) || 300;
+        const H = (c.height / dpr) || 150;
+        ctx.scale(dpr, dpr);
+
+        const pL = 38, pR = 38, pT = 12, pB = 16;
+        const gw = Math.max(40, W - pL - pR), gh = Math.max(30, H - pT - pB);
+        const maxI = 0.85, maxF = 28.0;
+
+        ctx.strokeStyle = '#131d33';
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= 4; i++) {
+          const y = pT + (gh * i) / 4;
+          ctx.beginPath();
+          ctx.moveTo(pL, y);
+          ctx.lineTo(pL + gw, y);
+          ctx.stroke();
+        }
+
+        const yOver = pT + gh * (1 - OVERCURR_A / maxI);
+        const yGrip = pT + gh * (1 - gripCurrThA / maxI);
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(244,63,94,0.65)';
+        ctx.beginPath();
+        ctx.moveTo(pL, yOver);
+        ctx.lineTo(pL + gw, yOver);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(251,191,36,0.65)';
+        ctx.beginPath();
+        ctx.moveTo(pL, yGrip);
+        ctx.lineTo(pL + gw, yGrip);
+        ctx.stroke();
+        ctx.restore();
+
+        if (history.length > 1) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.9;
+          ctx.beginPath();
+          history.forEach((pt, idx) => {
+            const x = pL + (idx / (MAX_HIST - 1)) * gw;
+            const y = pT + gh * (1 - Math.min(maxF, pt.f) / maxF);
+            idx ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+          });
+          ctx.stroke();
+
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 2.1;
+          ctx.beginPath();
+          history.forEach((pt, idx) => {
+            const x = pL + (idx / (MAX_HIST - 1)) * gw;
+            const y = pT + gh * (1 - Math.min(maxI, pt.i) / maxI);
+            idx ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+          });
+          ctx.stroke();
+        }
+
+        ctx.font = '8.5px JetBrains Mono';
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillText('0.85A', 4, pT + 7);
+        ctx.fillText(gripCurrThA.toFixed(2) + 'A', 4, yGrip + 3);
+        ctx.fillText('0.00A', 4, pT + gh);
+        ctx.fillStyle = '#fda4af';
+        ctx.fillText(OVERCURR_A.toFixed(2) + 'A', 4, yOver + 3);
+
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText('28N', W - 32, pT + 7);
+        ctx.fillText('13N', W - 32, pT + gh * 0.54);
+        ctx.fillText('0N', W - 26, pT + gh);
+      }
+
+      // === 7. 메인 애니메이션 루프 시작 ===
+      let animStarted = false;
+      function animate() {
+        dashTick = (dashTick + 0.45 * simTempo) % 22;
+        drawCircuit();
+        drawSideView();
+        drawTopView();
+        drawScope();
+        requestAnimationFrame(animate);
+      }
+
+      function initSim() {
+        if (animStarted) return;
+        animStarted = true;
+        syncCanvasSizes();
+        animate();
+      }
+
+      window.addEventListener('load', initSim);
+      if (document.readyState === 'complete') initSim();
+    })();
+  </script>
+</body>
+</html>
